@@ -26,6 +26,7 @@ type ManagedUser = {
   role: string;
   uiRole: UiRole;
   isPrimaryAdmin: boolean;
+  financeAccess: boolean;
   isActive: boolean;
 };
 
@@ -56,6 +57,7 @@ export default function AdminUsersPage() {
   const [companySaving, setCompanySaving] = useState(false);
   const [form, setForm] = useState({ name: "", userId: "", email: "", password: "", role: "USER" as UiRole });
   const [welcomeSendingId, setWelcomeSendingId] = useState<string | null>(null);
+  const [financeSavingId, setFinanceSavingId] = useState<string | null>(null);
   const [transferTarget, setTransferTarget] = useState<ManagedUser | null>(null);
   const [transferPassword, setTransferPassword] = useState("");
   const [transferring, setTransferring] = useState(false);
@@ -179,6 +181,28 @@ export default function AdminUsersPage() {
     });
     const data = await readJsonSafe<any>(res);
     if (!res.ok) throw new Error(data?.error ?? "Failed to update user");
+  }
+
+  async function setFinanceAccess(u: ManagedUser, enabled: boolean) {
+    setFinanceSavingId(u.id);
+    try {
+      const res = await authJsonFetch(`api/users/${u.id}/finance-access`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          ...(companyInfo?.companyId ? { "x-company-id-expected": companyInfo.companyId } : {}),
+        },
+        body: JSON.stringify({ enabled }),
+      });
+      const data = await readJsonSafe<any>(res);
+      if (!res.ok) throw new Error(data?.error ?? "Failed to update finance access");
+      toast.success(enabled ? `${u.name || u.email} now has finance access.` : `Finance access removed from ${u.name || u.email}.`);
+      await load();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update finance access");
+    } finally {
+      setFinanceSavingId(null);
+    }
   }
 
   async function deleteUser(id: string) {
@@ -444,7 +468,11 @@ export default function AdminUsersPage() {
         </div>
 
         <div className="rounded-xl border border-border bg-card p-4">
-          <h3 className="font-semibold mb-3">Users</h3>
+          <h3 className="font-semibold">Users</h3>
+          <p className="text-xs text-muted-foreground mt-1 mb-3">
+            <strong>Finance access</strong> lets a person see tax IDs, W-9s and payroll. Primary Admins always have it,
+            Board members never do, and only a Primary Admin can change it.
+          </p>
           {loading ? (
             <p className="text-sm text-muted-foreground">Loading users...</p>
           ) : (
@@ -457,7 +485,20 @@ export default function AdminUsersPage() {
                     <div className="text-xs text-muted-foreground">{u.email}</div>
                   </div>
                   <div className="text-xs md:w-36">{u.isPrimaryAdmin ? "PRIMARY ADMIN" : u.uiRole}</div>
-                  <div className="flex gap-2">
+                  {u.uiRole !== "BOARD" || u.isPrimaryAdmin ? (
+                    <label className="flex items-center gap-2 text-xs md:w-32">
+                      <Switch
+                        checked={u.financeAccess}
+                        disabled={!canGrantPrimary || u.isPrimaryAdmin || financeSavingId === u.id}
+                        onCheckedChange={(val) => void setFinanceAccess(u, val)}
+                        aria-label={`Finance access for ${u.name || u.email}`}
+                      />
+                      Finance access
+                    </label>
+                  ) : (
+                    <div className="md:w-32" />
+                  )}
+                  <div className="flex flex-wrap gap-2">
                     <select
                       className="h-8 rounded border border-input bg-background px-2 text-xs"
                       value={u.isPrimaryAdmin ? "PRIMARY_ADMIN" : u.uiRole}

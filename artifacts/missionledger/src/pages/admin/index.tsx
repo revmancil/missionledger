@@ -47,6 +47,7 @@ type OrgRow = {
   lastReconciledAt?: string | null;
   isComped?: boolean;
   compedNote?: string | null;
+  enterpriseOverride?: boolean;
 };
 
 type Stats = {
@@ -215,6 +216,25 @@ function OrgDetailDrawer({ org, onClose, onRefresh }: { org: OrgRow; onClose: ()
   const [compedNoteInput, setCompedNoteInput] = useState("");
   const [compedSaving, setCompedSaving] = useState(false);
   const [compedMsg, setCompedMsg]       = useState<{ ok: boolean; text: string } | null>(null);
+  const [enterprise, setEnterprise]     = useState(org.enterpriseOverride ?? false);
+  const [enterpriseSaving, setEnterpriseSaving] = useState(false);
+  const [enterpriseError, setEnterpriseError]   = useState("");
+
+  async function handleToggleEnterprise() {
+    setEnterpriseSaving(true);
+    setEnterpriseError("");
+    try {
+      await apiFetch(`/api/master-admin/organizations/${org.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enterpriseOverride: !enterprise }),
+      });
+      setEnterprise(!enterprise);
+      onRefresh();
+    } catch (e: any) {
+      setEnterpriseError(e.message ?? "Failed to update Enterprise access.");
+    } finally { setEnterpriseSaving(false); }
+  }
 
   useEffect(() => {
     apiFetch(`/api/master-admin/organizations/${org.id}`).then(setDetail).catch(() => {});
@@ -366,6 +386,35 @@ function OrgDetailDrawer({ org, onClose, onRefresh }: { org: OrgRow; onClose: ()
               {resetMsg.text}
             </div>
           )}
+
+          {/* Enterprise features */}
+          <div className="rounded-xl border border-sky-800/40 bg-sky-950/20 p-4 space-y-3">
+            <h4 className="text-[11px] text-sky-400 uppercase tracking-wide font-semibold flex items-center gap-1.5">
+              <Building2 className="h-3.5 w-3.5" /> Enterprise Features
+            </h4>
+            <div className="flex items-start justify-between gap-3">
+              <p className="text-xs text-slate-400 leading-relaxed">
+                {enterprise
+                  ? "Turned on by you. This organization has Enterprise features regardless of its Stripe plan."
+                  : "Not turned on manually. This organization gets Enterprise features only if it has an active Enterprise subscription in Stripe."}
+                {" "}This does not change billing or comp status.
+              </p>
+              <button
+                onClick={handleToggleEnterprise}
+                disabled={enterpriseSaving}
+                className={cn(
+                  "shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50 transition-colors",
+                  enterprise
+                    ? "bg-slate-800 border border-sky-800 text-sky-400 hover:bg-slate-700"
+                    : "bg-sky-700 hover:bg-sky-600 text-white"
+                )}
+              >
+                {enterpriseSaving && <RefreshCw className="h-3 w-3 animate-spin" />}
+                {enterprise ? "Turn off" : "Turn on"}
+              </button>
+            </div>
+            {enterpriseError && <p className="text-xs text-red-400">{enterpriseError}</p>}
+          </div>
 
           {/* Comped / Free Account */}
           <div className="rounded-xl border border-purple-800/40 bg-purple-950/20 p-4 space-y-3">

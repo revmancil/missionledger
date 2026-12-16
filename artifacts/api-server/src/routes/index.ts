@@ -35,6 +35,7 @@ import boardReportRouter from "./board-report";
 import donorDirectoryRouter from "./donor-directory";
 import pledgeCampaignsRouter from "./pledge-campaigns";
 import attachmentsRouter from "./attachments";
+import entitlementsRouter from "./entitlements";
 import { authLimiter } from "../lib/rateLimiters";
 
 const router: IRouter = Router();
@@ -91,5 +92,6 @@ router.use("/board-report", boardReportRouter);
 router.use("/donor-directory", donorDirectoryRouter);
 router.use("/pledge-campaigns", pledgeCampaignsRouter);
 router.use("/attachments", attachmentsRouter);
+router.use("/entitlements", entitlementsRouter);
 
 export default router;

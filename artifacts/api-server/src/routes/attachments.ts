@@ -193,7 +193,6 @@ router.post("/scan", requireAuth, requireAdmin, async (req, res) => {
           email: result.fields.vendorEmail,
           phone: result.fields.vendorPhone,
           address: result.fields.vendorAddress,
-          taxId: result.fields.vendorTaxId,
         }
       : null;
 

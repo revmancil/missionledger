@@ -22,6 +22,8 @@ export const companies = pgTable("companies", {
   defaultFundId: text("default_fund_id"),
   stripeCustomerId: text("stripe_customer_id"),
   stripeSubscriptionId: text("stripe_subscription_id"),
+  /** Set by a platform admin to give an organization Enterprise features regardless of Stripe. */
+  enterpriseOverride: boolean("enterprise_override").notNull().default(false),
   accountingMethod: accountingMethodEnum("accounting_method").notNull().default("CASH"),
   openingBalanceEntryId: text("opening_balance_entry_id"),
   openingBalanceDate: timestamp("opening_balance_date"),

@@ -36,6 +36,8 @@ export interface AuthUser {
   organizationType: string;
   isPlatformAdmin: boolean;
   impersonatedBy?: string;
+  /** Set by requireAuth from the database on every request; never read from or written to the token. */
+  financeAccess?: boolean;
 }
 
 /** Copy of just the identity fields, safe to re-sign (a decoded token also carries iat/exp, which jwt.sign rejects). */
@@ -122,6 +124,8 @@ export async function requireAuth<P = RouteParams>(req: Request<P>, res: Respons
               EXTRACT(EPOCH FROM u.password_changed_at)::float8 AS pw_changed_epoch,
               ou.role                AS ou_role,
               ou.is_active           AS ou_active,
+              ou.is_primary          AS ou_primary,
+              ou.finance_access      AS ou_finance,
               c.is_active            AS c_active,
               c.subscription_status  AS c_subscription_status,
               c.created_at           AS c_created_at,
@@ -175,7 +179,16 @@ export async function requireAuth<P = RouteParams>(req: Request<P>, res: Respons
     role = orgMember ? row.ou_role : row.u_role;
   }
 
-  const user: AuthUser = { ...claims, role, isPlatformAdmin };
+  // Tax IDs, W-9s and payroll. Primary Admins always; others only when granted. Never for
+  // Board members, and never for a platform admin who is impersonating or visiting.
+  const activeMember = row.ou_active === true;
+  const financeAccess =
+    !claims.impersonatedBy &&
+    role !== "OFFICER" &&
+    ((activeMember && (row.ou_primary === true || row.ou_finance === true)) ||
+      (row.u_role === "MASTER_ADMIN" && row.u_company_id === claims.companyId));
+
+  const user: AuthUser = { ...claims, role, isPlatformAdmin, financeAccess };
 
   // Enforce company-level guards on every request
   if (user.companyId && !user.isPlatformAdmin && row.c_active !== null && row.c_active !== undefined) {

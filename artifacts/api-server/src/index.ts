@@ -1,5 +1,6 @@
 import app from "./app";
 import { seedPlatformAdmin } from "./seeds/platform-admin";
+import { protectStoredTaxIds } from "./lib/taxId";
 import { runMigrations, getStripeSync, getUncachableStripeClient, isUsingOwnStripeKey } from "./lib/stripeClient";
 import { pool } from "@workspace/db";
 
@@ -601,6 +602,16 @@ async function ensureSchema() {
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE`,
   );
   await ensureAlterThrow("users.totp_last_step", `ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step INTEGER`);
+
+  // Enterprise plan flag + finance permission. Fatal: requireAuth reads finance_access on every request.
+  await ensureAlterThrow(
+    "companies.enterprise_override",
+    `ALTER TABLE companies ADD COLUMN IF NOT EXISTS enterprise_override BOOLEAN NOT NULL DEFAULT FALSE`,
+  );
+  await ensureAlterThrow(
+    "organization_users.finance_access",
+    `ALTER TABLE organization_users ADD COLUMN IF NOT EXISTS finance_access BOOLEAN NOT NULL DEFAULT FALSE`,
+  );
 
   // password_reset_tokens was added to the Drizzle schema but never carried over
   // into production by any migration or this file, so /forgot-password has been
@@ -1367,6 +1378,7 @@ async function main() {
   await ensureSchema();
   await validateRequiredSchema();
   await seedPlatformAdmin();
+  await protectStoredTaxIds().catch((err) => console.error("[taxId] Startup protection failed:", err));
 
   app.listen(port, () => {
     console.log(`Server listening on port ${port}`);

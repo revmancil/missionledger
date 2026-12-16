@@ -1,3 +1,4 @@
+import { useEntitlements } from "@/hooks/use-entitlements";
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
@@ -475,6 +476,7 @@ function AddVendorModal({
 }: {
   open: boolean; onClose: () => void; onCreated: (v: Vendor) => void;
 }) {
+  const { financeAccess } = useEntitlements();
   const [form, setForm] = useState({ name: "", email: "", phone: "", taxId: "" });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
@@ -517,10 +519,12 @@ function AddVendorModal({
               <Input placeholder="Optional" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             </div>
           </div>
-          <div>
-            <Label className="text-xs">Tax ID / EIN</Label>
-            <Input placeholder="Optional" value={form.taxId} onChange={(e) => setForm({ ...form, taxId: e.target.value })} />
-          </div>
+          {financeAccess && (
+            <div>
+              <Label className="text-xs">Tax ID / EIN</Label>
+              <Input placeholder="Optional" autoComplete="off" value={form.taxId} onChange={(e) => setForm({ ...form, taxId: e.target.value })} />
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>

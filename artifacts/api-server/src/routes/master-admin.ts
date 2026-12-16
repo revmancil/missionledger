@@ -79,6 +79,7 @@ router.get("/organizations", async (_req, res) => {
       phone: companies.phone,
       createdAt: companies.createdAt,
       closedUntil: companies.closedUntil,
+      enterpriseOverride: companies.enterpriseOverride,
     }).from(companies).orderBy(companies.createdAt);
 
     // Get maintenance_mode + is_comped per org via raw SQL (columns added via ensureSchema)
@@ -183,7 +184,7 @@ router.get("/organizations/:id", async (req, res) => {
 // ── PATCH /master-admin/organizations/:id ─────────────────────────────────────
 router.patch("/organizations/:id", async (req, res) => {
   try {
-    const { isActive, maintenanceMode, suspendedReason, isComped, compedNote } = req.body ?? {};
+    const { isActive, maintenanceMode, suspendedReason, isComped, compedNote, enterpriseOverride } = req.body ?? {};
     const [org] = await db.select().from(companies).where(eq(companies.id, req.params.id)).limit(1);
     if (!org) return void res.status(404).json({ error: "Organization not found" });
 
@@ -207,6 +208,10 @@ router.patch("/organizations/:id", async (req, res) => {
       updates.push(`subscription_status = $${values.length + 1}::subscription_status`);
       values.push(isComped ? "ACTIVE" : "TRIAL");
     }
+    if (typeof enterpriseOverride === "boolean") {
+      updates.push(`enterprise_override = $${values.length + 1}`);
+      values.push(enterpriseOverride);
+    }
     if (compedNote !== undefined) {
       updates.push(`comped_note = $${values.length + 1}`);
       values.push(compedNote || null);
@@ -220,6 +225,23 @@ router.patch("/organizations/:id", async (req, res) => {
       `UPDATE companies SET ${updates.join(", ")} WHERE id = $1 RETURNING id, name, is_active, maintenance_mode, is_comped, comped_note`,
       values
     );
+
+    if (typeof enterpriseOverride === "boolean" && enterpriseOverride !== org.enterpriseOverride) {
+      const admin = (req as any).user as AuthUser;
+      logAudit({
+        req,
+        companyId: org.id,
+        userId: admin.id,
+        userEmail: admin.email,
+        userName: admin.name,
+        action: "UPDATE",
+        entityType: "ACCOUNT",
+        entityId: org.id,
+        description: `Enterprise features turned ${enterpriseOverride ? "on" : "off"} by MissionLedger support (${admin.email})`,
+        oldValue: { enterpriseOverride: org.enterpriseOverride },
+        newValue: { enterpriseOverride },
+      });
+    }
 
     res.json({ success: true, organization: rows[0], suspendedReason });
   } catch (error) {

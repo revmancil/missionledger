@@ -8,11 +8,50 @@ import { Plus, Trash2, Search, Building2 } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { formatDate } from "@/lib/utils";
+import { useEntitlements } from "@/hooks/use-entitlements";
+import { authJsonFetch, readJsonSafe } from "@/lib/auth-fetch";
+
+function TaxIdCell({ vendor, canView }: { vendor: any; canView: boolean }) {
+  const [value, setValue] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  if (!vendor.hasTaxId) return <>—</>;
+  if (!canView) return <span title="Only people with finance access can see tax IDs">On file</span>;
+
+  async function reveal() {
+    setLoading(true);
+    try {
+      const res = await authJsonFetch(`/api/vendors/${vendor.id}/tax-id`);
+      const data = await readJsonSafe<{ value?: string; error?: string; message?: string }>(res);
+      if (!res.ok || !data?.value) throw new Error(data?.message || data?.error || "Could not load the tax ID");
+      setValue(data.value);
+    } catch (err: any) {
+      toast.error(err.message || "Could not load the tax ID");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span className="tabular-nums">{value ?? vendor.taxIdMasked ?? "••••"}</span>
+      <button
+        type="button"
+        className="text-xs text-primary underline underline-offset-2 disabled:opacity-50"
+        disabled={loading}
+        onClick={() => (value ? setValue(null) : void reveal())}
+      >
+        {value ? "Hide" : loading ? "Loading…" : "Show"}
+      </button>
+    </span>
+  );
+}
 
 export default function VendorsPage() {
   const { data: vendors = [], isLoading } = useGetVendors();
   const createVendor = useCreateVendor();
   const deleteVendor = useDeleteVendor();
+  const { financeAccess } = useEntitlements();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
 
@@ -74,10 +113,12 @@ export default function VendorsPage() {
                 <label className="text-sm font-medium">Address</label>
                 <Input name="address" />
               </div>
-              <div className="space-y-1">
-                <label className="text-sm font-medium">Tax ID / EIN</label>
-                <Input name="taxId" />
-              </div>
+              {financeAccess && (
+                <div className="space-y-1">
+                  <label className="text-sm font-medium">Tax ID / EIN</label>
+                  <Input name="taxId" autoComplete="off" />
+                </div>
+              )}
               <div className="flex justify-end pt-2">
                 <Button type="submit" disabled={createVendor.isPending}>
                   {createVendor.isPending ? "Saving..." : "Add Vendor"}
@@ -116,7 +157,7 @@ export default function VendorsPage() {
                 <TableCell className="font-medium">{vendor.name}</TableCell>
                 <TableCell className="text-muted-foreground">{vendor.email || "—"}</TableCell>
                 <TableCell className="text-muted-foreground">{vendor.phone || "—"}</TableCell>
-                <TableCell className="text-muted-foreground">{vendor.taxId || "—"}</TableCell>
+                <TableCell className="text-muted-foreground"><TaxIdCell vendor={vendor} canView={financeAccess} /></TableCell>
                 <TableCell>
                   <span className={`inline-flex items-center px-2 py-1 rounded-md text-xs font-medium ${vendor.isActive ? "bg-emerald-100 text-emerald-700" : "bg-muted text-muted-foreground"}`}>
                     {vendor.isActive ? "Active" : "Inactive"}

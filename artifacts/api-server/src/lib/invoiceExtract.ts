@@ -30,7 +30,6 @@ export interface ExtractedInvoice {
   vendorEmail: string | null;
   vendorPhone: string | null;
   vendorAddress: string | null;
-  vendorTaxId: string | null;
   invoiceNumber: string | null;
   invoiceDate: string | null; // YYYY-MM-DD
   dueDate: string | null; // YYYY-MM-DD
@@ -58,7 +57,6 @@ Return ONLY a JSON object with exactly these keys (use null when a value is not 
   "vendorEmail": string|null,     // remit-to / billing email, if shown
   "vendorPhone": string|null,
   "vendorAddress": string|null,   // full postal address on one line
-  "vendorTaxId": string|null,     // EIN / VAT / tax id, if shown
   "invoiceNumber": string|null,   // invoice/ receipt/ reference number
   "invoiceDate": string|null,     // YYYY-MM-DD
   "dueDate": string|null,         // YYYY-MM-DD (payment due date)
@@ -105,7 +103,6 @@ export function normalizeFields(raw: any): ExtractedInvoice {
     vendorEmail: str(r.vendorEmail),
     vendorPhone: str(r.vendorPhone),
     vendorAddress: str(r.vendorAddress),
-    vendorTaxId: str(r.vendorTaxId),
     invoiceNumber: str(r.invoiceNumber),
     invoiceDate: isoDate(r.invoiceDate),
     dueDate: isoDate(r.dueDate),

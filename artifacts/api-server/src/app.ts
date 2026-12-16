@@ -18,9 +18,14 @@ const app: Express = express();
 const trustProxyHops = Number.parseInt(process.env.TRUST_PROXY_HOPS ?? "1", 10);
 app.set("trust proxy", Number.isInteger(trustProxyHops) && trustProxyHops >= 0 ? trustProxyHops : 1);
 
-// Safety net for every res.json(): credentials stored in the database must never reach a
-// browser, even if a route forgets to strip them from a row it returns.
-const NEVER_SERIALIZE = new Set(["plaidAccessToken", "totpSecret", "zeffyWebhookSecret", "password"]);
+// Safety net for every res.json(): credentials and tax IDs stored in the database must never
+// reach a browser, even if a route forgets to strip them from a row it returns (vendor rows are
+// embedded in bills, expenses and register transactions). Tax IDs are only disclosed through
+// GET /api/vendors/:id/tax-id, which checks finance access.
+const NEVER_SERIALIZE = new Set([
+  "plaidAccessToken", "totpSecret", "zeffyWebhookSecret", "password",
+  "taxId", "tax_id", "vendorTaxId",
+]);
 app.set("json replacer", (key: string, value: unknown) => (NEVER_SERIALIZE.has(key) ? undefined : value));
 
 // This is a pure JSON API, never same-origin with its frontend, so cross-origin

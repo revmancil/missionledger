@@ -54,6 +54,15 @@ async function isPrimaryAdmin(userId: string, companyId: string): Promise<boolea
   return !!uRow;
 }
 
+async function hasGrantedFinanceAccess(userId: string, companyId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: organizationUsers.id })
+    .from(organizationUsers)
+    .where(and(eq(organizationUsers.userId, userId), eq(organizationUsers.companyId, companyId), eq(organizationUsers.financeAccess, true)))
+    .limit(1);
+  return !!row;
+}
+
 async function countPrimaryAdmins(companyId: string): Promise<number> {
   // Must match isPrimaryAdmin(): primary if ou.is_primary OR users.role = MASTER_ADMIN
   // (legacy rows often have MASTER_ADMIN on users while ou.is_primary is false for the prior owner).
@@ -234,6 +243,7 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
     const { rows } = await pool.query(
       `SELECT
          u.id, u.user_id, u.name, u.email, u.role, u.is_active, u.created_at, u.updated_at,
+         COALESCE(ou.finance_access, false) AS finance_access,
          (COALESCE(ou.is_primary, false) OR u.role = 'MASTER_ADMIN') AS is_primary
        FROM users u
        LEFT JOIN organization_users ou
@@ -252,6 +262,7 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
         role: u.role,
         uiRole: u.is_primary ? "PRIMARY_ADMIN" : mapLegacyRoleToUi(u.role),
         isPrimaryAdmin: !!u.is_primary,
+        financeAccess: u.role !== "OFFICER" && (!!u.is_primary || !!u.finance_access),
         isActive: u.is_active,
         createdAt: new Date(u.created_at).toISOString(),
         updatedAt: new Date(u.updated_at).toISOString(),
@@ -406,6 +417,14 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
       return void res.status(403).json({ error: "Only a Primary Admin can grant Primary Admin." });
     }
 
+    // Otherwise any Admin could reset this person's password, or point their email at
+    // themselves, and sign in with the finance access only a Primary Admin may hand out.
+    const changesSignIn = !!password || !!email || userId !== undefined;
+    if (changesSignIn && !requesterIsPrimary && req.params.id !== currentUserId
+        && (await hasGrantedFinanceAccess(req.params.id, companyId))) {
+      return void res.status(403).json({ error: "This user has finance access. Only a Primary Admin can change their sign-in details." });
+    }
+
     const updateData: any = { updatedAt: new Date() };
     if (name !== undefined) updateData.name = name || null;
     if (userId !== undefined) updateData.userId = String(userId).trim().toLowerCase();
@@ -490,6 +509,60 @@ router.delete("/:id", requireAuth, requireAdmin, async (req, res) => {
     await db.delete(users).where(and(eq(users.id, req.params.id), eq(users.companyId, companyId)));
     res.json({ success: true });
   } catch (error) {
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// Grant or revoke access to tax IDs, W-9s and payroll. Primary Admins only.
+router.put("/:id/finance-access", requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const actor = (req as any).user;
+    const { companyId, id: currentUserId } = actor;
+    const mismatch = assertExpectedCompany(req, companyId);
+    if (mismatch) return void res.status(409).json({ error: mismatch });
+    const { enabled } = req.body ?? {};
+    if (typeof enabled !== "boolean") return void res.status(400).json({ error: "enabled (true or false) is required" });
+    if (actor.impersonatedBy || !(await isPrimaryAdmin(currentUserId, companyId))) {
+      return void res.status(403).json({ error: "Only a Primary Admin can change who has finance access." });
+    }
+
+    const [target] = await db.select().from(users)
+      .where(and(eq(users.id, req.params.id), eq(users.companyId, companyId))).limit(1);
+    if (!target) return void res.status(404).json({ error: "User not found" });
+    if (await isPrimaryAdmin(target.id, companyId)) {
+      return void res.status(400).json({ error: "Primary Admins always have finance access." });
+    }
+
+    const [membership] = await db.select({ role: organizationUsers.role }).from(organizationUsers)
+      .where(and(eq(organizationUsers.userId, target.id), eq(organizationUsers.companyId, companyId))).limit(1);
+    const role = membership?.role ?? target.role;
+    if (enabled && role === "OFFICER") {
+      return void res.status(400).json({ error: "Board members can't be given finance access. Change their role first." });
+    }
+
+    await db.insert(organizationUsers)
+      .values({ userId: target.id, companyId, role, isActive: target.isActive, financeAccess: enabled })
+      .onConflictDoUpdate({
+        target: [organizationUsers.userId, organizationUsers.companyId],
+        set: { financeAccess: enabled },
+      });
+
+    logAudit({
+      req,
+      companyId,
+      userId: actor.id,
+      userEmail: actor.email,
+      userName: actor.name,
+      action: "UPDATE",
+      entityType: "USER",
+      entityId: target.id,
+      description: `Finance access ${enabled ? "granted to" : "removed from"} ${target.name || target.email}`,
+      newValue: { financeAccess: enabled },
+    });
+
+    res.json({ success: true, financeAccess: enabled });
+  } catch (error) {
+    console.error("finance-access error:", error);
     res.status(500).json({ error: "Internal server error" });
   }
 });

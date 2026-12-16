@@ -206,7 +206,6 @@ export function InvoiceIntakeDialog({
             email: scanResult.proposedVendor.email || undefined,
             phone: scanResult.proposedVendor.phone || undefined,
             address: scanResult.proposedVendor.address || undefined,
-            taxId: scanResult.proposedVendor.taxId || undefined,
           },
         });
         vendorId = (created as any)?.id ?? null;
@@ -458,12 +457,8 @@ export function InvoiceIntakeDialog({
                     />
                     Create this vendor automatically
                   </label>
-                  {(scanResult.proposedVendor!.email || scanResult.proposedVendor!.taxId) && (
-                    <p className="text-xs text-muted-foreground">
-                      {[scanResult.proposedVendor!.email, scanResult.proposedVendor!.taxId]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
+                  {scanResult.proposedVendor!.email && (
+                    <p className="text-xs text-muted-foreground">{scanResult.proposedVendor!.email}</p>
                   )}
                 </div>
               ) : (

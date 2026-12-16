@@ -8,6 +8,8 @@ export const organizationUsers = pgTable("organization_users", {
   role: roleEnum("role").notNull().default("VIEWER"),
   isPrimary: boolean("is_primary").notNull().default(false),
   isActive: boolean("is_active").notNull().default(true),
+  /** May see tax IDs, W-9s and payroll. Granted by a Primary Admin; Primary Admins always have it. */
+  financeAccess: boolean("finance_access").notNull().default(false),
   invitedBy: text("invited_by"),
   joinedAt: timestamp("joined_at").notNull().defaultNow(),
   createdAt: timestamp("created_at").notNull().defaultNow(),

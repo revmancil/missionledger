@@ -8,7 +8,6 @@ export interface ScannedFields {
   vendorEmail: string | null;
   vendorPhone: string | null;
   vendorAddress: string | null;
-  vendorTaxId: string | null;
   invoiceNumber: string | null;
   invoiceDate: string | null;
   dueDate: string | null;
@@ -26,7 +25,6 @@ export interface VendorLite {
   email?: string | null;
   phone?: string | null;
   address?: string | null;
-  taxId?: string | null;
 }
 
 export interface ProposedVendor {
@@ -34,7 +32,6 @@ export interface ProposedVendor {
   email: string | null;
   phone: string | null;
   address: string | null;
-  taxId: string | null;
 }
 
 export interface ScanResult {
