@@ -3,7 +3,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { CheckCircle2, CreditCard, Zap, Building2, Star, AlertCircle, Gift } from "lucide-react";
+import { CheckCircle2, CreditCard, Zap, Building2, Star, AlertCircle, Gift, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 
@@ -35,6 +35,7 @@ const PLAN_ICONS: Record<string, React.ReactNode> = {
   Starter: <Zap className="w-5 h-5" />,
   Professional: <Star className="w-5 h-5" />,
   Enterprise: <Building2 className="w-5 h-5" />,
+  Custom: <SlidersHorizontal className="w-5 h-5" />,
 };
 
 const STATUS_COLORS: Record<string, string> = {
@@ -294,7 +295,7 @@ export default function BillingPage() {
               </CardContent>
             </Card>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className={`grid grid-cols-1 md:grid-cols-2 gap-6 ${plans.length >= 4 ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}>
               {plans.map((plan) => {
                 const monthlyPrice = plan.prices.find(p => p.recurring?.interval === "month");
                 const yearlyPrice  = plan.prices.find(p => p.recurring?.interval === "year");

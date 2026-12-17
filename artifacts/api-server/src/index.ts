@@ -133,22 +133,29 @@ const STRIPE_PLANS = [
     name: "Starter",
     description: "Perfect for small nonprofits and churches just getting started.",
     metadata: { features: "1 bank account|Up to 500 transactions/month|Standard financial reports|Email support|Plaid bank sync", order: "1" },
-    monthlyAmount: 2500,
+    monthlyAmount: 2499,
     yearlyAmount: 24000,
   },
   {
     name: "Professional",
     description: "Full-featured accounting for growing nonprofits.",
     metadata: { features: "5 bank accounts|Unlimited transactions|Advanced reports & analytics|Priority support|Plaid bank sync|Multi-user access|Period close wizard", order: "2", featured: "true" },
-    monthlyAmount: 4900,
+    monthlyAmount: 4999,
     yearlyAmount: 48000,
   },
   {
     name: "Enterprise",
     description: "Unlimited scale for large organizations and networks.",
     metadata: { features: "Unlimited bank accounts|Unlimited transactions|Custom reports|Dedicated support|Plaid bank sync|Unlimited users|Multi-org management|API access", order: "3" },
-    monthlyAmount: 9900,
+    monthlyAmount: 9999,
     yearlyAmount: 96000,
+  },
+  {
+    name: "Custom",
+    description: "MissionLedger shaped around how your organization works.",
+    metadata: { features: "Everything in Enterprise|Features tailored to your organization|Guided setup for your workflows|Dedicated support", order: "4" },
+    monthlyAmount: 14900,
+    yearlyAmount: 144000,
   },
 ];
 

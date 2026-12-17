@@ -15,6 +15,7 @@ import {
   CtaButtons,
 } from "../ui";
 import { PLANS, FAQS } from "../data";
+import { IntervalToggle, PlanPrice, type BillingInterval } from "../PlanPricing";
 import {
   Accordion,
   AccordionItem,
@@ -23,20 +24,21 @@ import {
 } from "@/components/ui/accordion";
 
 const MATRIX: { label: string; values: (string | boolean)[] }[] = [
-  { label: "Bank accounts", values: ["1", "5", "Unlimited"] },
-  { label: "Transactions / month", values: ["500", "Unlimited", "Unlimited"] },
-  { label: "Team users", values: ["2", "10", "Unlimited"] },
-  { label: "Fund accounting", values: [true, true, true] },
-  { label: "Donor & giver records", values: [true, true, true] },
-  { label: "Giving statements", values: [true, true, true] },
-  { label: "Bank reconciliation", values: [false, true, true] },
-  { label: "Period close tool", values: [false, true, true] },
-  { label: "990 reporting tool", values: [false, true, true] },
-  { label: "Pledges & campaigns", values: [false, true, true] },
-  { label: "Custom & scheduled reports", values: [false, false, true] },
-  { label: "Multi-org management", values: [false, false, true] },
-  { label: "API access", values: [false, false, true] },
-  { label: "Support", values: ["Email", "Priority", "Dedicated"] },
+  { label: "Bank accounts", values: ["1", "5", "Unlimited", "Unlimited"] },
+  { label: "Transactions / month", values: ["500", "Unlimited", "Unlimited", "Unlimited"] },
+  { label: "Team users", values: ["2", "10", "Unlimited", "Unlimited"] },
+  { label: "Fund accounting", values: [true, true, true, true] },
+  { label: "Donor & giver records", values: [true, true, true, true] },
+  { label: "Giving statements", values: [true, true, true, true] },
+  { label: "Bank reconciliation", values: [false, true, true, true] },
+  { label: "Period close tool", values: [false, true, true, true] },
+  { label: "990 reporting tool", values: [false, true, true, true] },
+  { label: "Pledges & campaigns", values: [false, true, true, true] },
+  { label: "Custom & scheduled reports", values: [false, false, true, true] },
+  { label: "Multi-org management", values: [false, false, true, true] },
+  { label: "API access", values: [false, false, true, true] },
+  { label: "Tailored features", values: [false, false, false, true] },
+  { label: "Support", values: ["Email", "Priority", "Dedicated", "Dedicated"] },
 ];
 
 function Cell({ value }: { value: string | boolean }) {
@@ -51,6 +53,7 @@ function Cell({ value }: { value: string | boolean }) {
 }
 
 export default function Pricing() {
+  const [interval, setInterval] = React.useState<BillingInterval>("month");
   return (
     <>
       {/* Hero */}
@@ -71,7 +74,7 @@ export default function Pricing() {
             </Reveal>
             <Reveal delay={120}>
               <p className="mt-5 text-lg leading-relaxed text-muted-foreground">
-                Flat monthly pricing with no per-transaction fees and no
+                Flat pricing, monthly or annual, with no per-transaction fees and no
                 surprise charges. Start with the essentials and upgrade only
                 when your organization grows into it.
               </p>
@@ -82,12 +85,13 @@ export default function Pricing() {
 
       {/* Plan cards */}
       <Section className="pt-6">
-        <div className="grid items-start gap-6 md:grid-cols-3">
+        <IntervalToggle value={interval} onChange={setInterval} />
+        <div className="grid items-start gap-6 sm:grid-cols-2 xl:grid-cols-4">
           {PLANS.map((plan, i) => (
             <Reveal key={plan.name} delay={i * 80}>
               <div
                 className={cn(
-                  "ml-lift relative flex h-full flex-col rounded-2xl border bg-card p-8 shadow-sm",
+                  "ml-lift relative flex h-full flex-col rounded-2xl border bg-card p-6 shadow-sm",
                   plan.popular
                     ? "border-primary ring-2 ring-primary/25"
                     : "border-border",
@@ -100,12 +104,7 @@ export default function Pricing() {
                 )}
                 <h3 className="text-xl font-bold text-foreground">{plan.name}</h3>
                 <p className="mt-1 text-sm text-muted-foreground">{plan.blurb}</p>
-                <p className="mt-5 text-5xl font-extrabold tracking-tight text-foreground">
-                  {plan.price}
-                  <span className="text-base font-normal text-muted-foreground">
-                    {plan.period}
-                  </span>
-                </p>
+                <PlanPrice plan={plan} interval={interval} className="mt-5" />
                 <Button
                   variant={plan.popular ? "default" : "outline"}
                   className="mt-6 h-11 w-full"

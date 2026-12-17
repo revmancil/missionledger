@@ -168,8 +168,9 @@ export const FEATURE_GROUPS: Feature["group"][] = [
 
 export interface Plan {
   name: string;
-  price: string;
-  period: string;
+  /** Must match the active prices in Stripe, which are what customers are charged. */
+  monthly: number;
+  annual: number;
   blurb: string;
   popular?: boolean;
   features: string[];
@@ -179,8 +180,8 @@ export interface Plan {
 export const PLANS: Plan[] = [
   {
     name: "Starter",
-    price: "$19",
-    period: "/mo",
+    monthly: 24.99,
+    annual: 240,
     blurb: "For small organizations getting off spreadsheets.",
     features: [
       "1 bank account",
@@ -195,8 +196,8 @@ export const PLANS: Plan[] = [
   },
   {
     name: "Professional",
-    price: "$49",
-    period: "/mo",
+    monthly: 49.99,
+    annual: 480,
     blurb: "For growing nonprofits and churches with real fund activity.",
     popular: true,
     features: [
@@ -214,8 +215,8 @@ export const PLANS: Plan[] = [
   },
   {
     name: "Enterprise",
-    price: "$99",
-    period: "/mo",
+    monthly: 99.99,
+    annual: 960,
     blurb: "For associations and multi-entity organizations.",
     features: [
       "Unlimited bank accounts & users",
@@ -225,7 +226,20 @@ export const PLANS: Plan[] = [
       "Dedicated onboarding",
       "Dedicated support",
     ],
-    cta: "Talk to sales",
+    cta: "Start free trial",
+  },
+  {
+    name: "Custom",
+    monthly: 149,
+    annual: 1440,
+    blurb: "For organizations that need MissionLedger shaped around how they work.",
+    features: [
+      "Everything in Enterprise",
+      "Features tailored to your organization",
+      "Guided setup for your workflows",
+      "Dedicated support",
+    ],
+    cta: "Start free trial",
   },
 ];
 

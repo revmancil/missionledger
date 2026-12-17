@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { navigate } from "../nav";
+import { IntervalToggle, PlanPrice, type BillingInterval } from "../PlanPricing";
 import {
   Container,
   Section,
@@ -531,19 +532,21 @@ function Testimonials() {
 /* ───────────────────────── Pricing preview ────────────────────────── */
 
 function PricingPreview() {
+  const [interval, setInterval] = React.useState<BillingInterval>("month");
   return (
     <Section id="pricing" className="bg-card">
       <SectionHeading
         eyebrow="Simple pricing"
-        title="Flat monthly pricing, no per-transaction fees"
+        title="Flat pricing, no per-transaction fees"
         subtitle="Start with the essentials and upgrade as your organization grows. A free trial is included on every plan."
       />
-      <div className="grid items-start gap-6 md:grid-cols-3">
+      <IntervalToggle value={interval} onChange={setInterval} />
+      <div className="grid items-start gap-6 sm:grid-cols-2 xl:grid-cols-4">
         {PLANS.map((plan, i) => (
           <Reveal key={plan.name} delay={i * 80}>
             <div
               className={cn(
-                "ml-lift relative flex h-full flex-col rounded-2xl border bg-background p-7 shadow-sm",
+                "ml-lift relative flex h-full flex-col rounded-2xl border bg-background p-6 shadow-sm",
                 plan.popular
                   ? "border-primary ring-2 ring-primary/25"
                   : "border-border",
@@ -556,12 +559,7 @@ function PricingPreview() {
               )}
               <h3 className="text-lg font-bold text-foreground">{plan.name}</h3>
               <p className="mt-1 text-xs text-muted-foreground">{plan.blurb}</p>
-              <p className="mt-4 text-4xl font-extrabold text-foreground">
-                {plan.price}
-                <span className="text-base font-normal text-muted-foreground">
-                  {plan.period}
-                </span>
-              </p>
+              <PlanPrice plan={plan} interval={interval} className="mt-4" />
               <ul className="mt-6 flex-1 space-y-3">
                 {plan.features.slice(0, 6).map((f) => (
                   <li
