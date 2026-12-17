@@ -1376,6 +1376,44 @@ async function ensureSchema() {
     "attachments.extracted_json",
     `ALTER TABLE public.attachments ADD COLUMN IF NOT EXISTS extracted_json TEXT`,
   );
+
+  // W-9 forms on file for vendors. file_data is always encrypted (see routes/w9s.ts).
+  // Non-fatal: if this can't be created, W-9 storage is unavailable but the app still starts.
+  await ensureAlter(
+    "vendor_w9s table",
+    `CREATE TABLE IF NOT EXISTS public.vendor_w9s (
+       id                 TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+       company_id         TEXT NOT NULL,
+       vendor_id          TEXT NOT NULL,
+       file_name          TEXT NOT NULL,
+       mime_type          TEXT NOT NULL,
+       file_size          INTEGER NOT NULL,
+       file_data          TEXT NOT NULL,
+       legal_name         TEXT NOT NULL,
+       business_name      TEXT,
+       tax_classification TEXT NOT NULL,
+       tin_type           TEXT,
+       street             TEXT,
+       city               TEXT,
+       state              TEXT,
+       zip                TEXT,
+       signed_date        DATE,
+       uploaded_by        TEXT,
+       uploaded_by_name   TEXT,
+       created_at         TIMESTAMP NOT NULL DEFAULT NOW()
+     )`,
+  );
+  await ensureAlter(
+    "vendor_w9s_company_vendor_idx",
+    `CREATE INDEX IF NOT EXISTS vendor_w9s_company_vendor_idx
+       ON public.vendor_w9s (company_id, vendor_id, created_at DESC)`,
+  );
+  // No policies on purpose: the API connects as the table owner, and nothing else
+  // (including Supabase's auto-generated REST API) should be able to read this table.
+  await ensureAlter(
+    "vendor_w9s row level security",
+    `ALTER TABLE public.vendor_w9s ENABLE ROW LEVEL SECURITY`,
+  );
 }
 
 async function main() {

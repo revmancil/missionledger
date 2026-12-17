@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { formatDate } from "@/lib/utils";
 import { useEntitlements } from "@/hooks/use-entitlements";
 import { authJsonFetch, readJsonSafe } from "@/lib/auth-fetch";
+import { W9Dialog, useW9Status } from "@/components/vendors/W9Dialog";
 
 function TaxIdCell({ vendor, canView }: { vendor: any; canView: boolean }) {
   const [value, setValue] = useState<string | null>(null);
@@ -51,9 +52,15 @@ export default function VendorsPage() {
   const { data: vendors = [], isLoading } = useGetVendors();
   const createVendor = useCreateVendor();
   const deleteVendor = useDeleteVendor();
-  const { financeAccess } = useEntitlements();
+  const { financeAccess, enterprise } = useEntitlements();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [w9VendorId, setW9VendorId] = useState<string | null>(null);
+  const w9Status = useW9Status(financeAccess);
+  const w9ByVendor = new Map((w9Status.data ?? []).map((w9) => [w9.vendorId, w9]));
+  // Enterprise organizations see the column; so does anyone who already has W-9s stored.
+  const showW9s = financeAccess && w9Status.isSuccess && (enterprise || w9ByVendor.size > 0);
+  const columns = showW9s ? 7 : 6;
 
   const filtered = (vendors as any[]).filter((v) =>
     v.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -138,16 +145,17 @@ export default function VendorsPage() {
               <TableHead>Email</TableHead>
               <TableHead>Phone</TableHead>
               <TableHead>Tax ID</TableHead>
+              {showW9s && <TableHead>W-9</TableHead>}
               <TableHead>Status</TableHead>
               <TableHead className="w-[80px]"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground">Loading vendors...</TableCell></TableRow>
+              <TableRow><TableCell colSpan={columns} className="text-center py-8 text-muted-foreground">Loading vendors...</TableCell></TableRow>
             ) : filtered.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="text-center py-12">
+                <TableCell colSpan={columns} className="text-center py-12">
                   <Building2 className="w-10 h-10 mx-auto text-muted-foreground/30 mb-3" />
                   <p className="text-muted-foreground">No vendors found. Add your first vendor to get started.</p>
                 </TableCell>
@@ -158,6 +166,29 @@ export default function VendorsPage() {
                 <TableCell className="text-muted-foreground">{vendor.email || "—"}</TableCell>
                 <TableCell className="text-muted-foreground">{vendor.phone || "—"}</TableCell>
                 <TableCell className="text-muted-foreground"><TaxIdCell vendor={vendor} canView={financeAccess} /></TableCell>
+                {showW9s && (
+                  <TableCell>
+                    {w9ByVendor.has(vendor.id) ? (
+                      <button
+                        type="button"
+                        onClick={() => setW9VendorId(vendor.id)}
+                        className="inline-flex items-center rounded-md bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-200"
+                        aria-label={`View W-9 for ${vendor.name}`}
+                      >
+                        On file
+                      </button>
+                    ) : enterprise ? (
+                      <button
+                        type="button"
+                        onClick={() => setW9VendorId(vendor.id)}
+                        className="text-xs font-medium text-primary underline underline-offset-2"
+                        aria-label={`Add W-9 for ${vendor.name}`}
+                      >
+                        Add W-9
+                      </button>
+                    ) : "—"}
+                  </TableCell>
+                )}
                 <TableCell>
                   <span className={`inline-flex items-center px-2 py-1 rounded-md text-xs font-medium ${vendor.isActive ? "bg-emerald-100 text-emerald-700" : "bg-muted text-muted-foreground"}`}>
                     {vendor.isActive ? "Active" : "Inactive"}
@@ -165,7 +196,12 @@ export default function VendorsPage() {
                 </TableCell>
                 <TableCell>
                   <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:bg-destructive/10"
-                    onClick={() => { if (confirm("Delete this vendor?")) deleteVendor.mutate({ id: vendor.id }); }}>
+                    onClick={() => {
+                      if (!confirm("Delete this vendor?")) return;
+                      deleteVendor.mutate({ id: vendor.id }, {
+                        onError: (err: any) => toast.error(err?.data?.error || "Could not delete the vendor"),
+                      });
+                    }}>
                     <Trash2 className="w-4 h-4" />
                   </Button>
                 </TableCell>
@@ -175,6 +211,13 @@ export default function VendorsPage() {
         </Table>
         </div>
       </div>
+
+      <W9Dialog
+        key={w9VendorId ?? "closed"}
+        vendor={(vendors as any[]).find((v) => v.id === w9VendorId) ?? null}
+        canAdd={enterprise}
+        onClose={() => setW9VendorId(null)}
+      />
     </AppLayout>
   );
 }

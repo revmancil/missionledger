@@ -36,6 +36,7 @@ import donorDirectoryRouter from "./donor-directory";
 import pledgeCampaignsRouter from "./pledge-campaigns";
 import attachmentsRouter from "./attachments";
 import entitlementsRouter from "./entitlements";
+import w9sRouter from "./w9s";
 import { authLimiter } from "../lib/rateLimiters";
 
 const router: IRouter = Router();
@@ -93,5 +94,6 @@ router.use("/donor-directory", donorDirectoryRouter);
 router.use("/pledge-campaigns", pledgeCampaignsRouter);
 router.use("/attachments", attachmentsRouter);
 router.use("/entitlements", entitlementsRouter);
+router.use("/w9s", w9sRouter);
 
 export default router;

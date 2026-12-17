@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { authJsonFetch, readJsonSafe } from "@/lib/auth-fetch";
 
 interface Entitlements {
-  plan: "STARTER" | "PROFESSIONAL" | "ENTERPRISE" | null;
+  plan: "STARTER" | "PROFESSIONAL" | "ENTERPRISE" | "CUSTOM" | null;
   enterprise: boolean;
   financeAccess: boolean;
 }

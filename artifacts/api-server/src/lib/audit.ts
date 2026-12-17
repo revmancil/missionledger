@@ -7,8 +7,8 @@ export interface AuditParams {
   userId: string;
   userEmail?: string | null;
   userName?: string | null;
-  action: "CREATE" | "UPDATE" | "DELETE" | "VOID" | "LOGIN" | "LOGOUT" | "PERIOD_CLOSE" | "PERIOD_REOPEN" | "RESTORE" | "IMPERSONATE_START" | "IMPERSONATE_END" | "MFA_ENABLED" | "MFA_DISABLED" | "VIEW_TAX_ID";
-  entityType: "TRANSACTION" | "JOURNAL_ENTRY" | "ACCOUNT" | "FUND" | "USER" | "SESSION" | "PERIOD" | "OPENING_BALANCE" | "ATTACHMENT" | "VENDOR";
+  action: "CREATE" | "UPDATE" | "DELETE" | "VOID" | "LOGIN" | "LOGOUT" | "PERIOD_CLOSE" | "PERIOD_REOPEN" | "RESTORE" | "IMPERSONATE_START" | "IMPERSONATE_END" | "MFA_ENABLED" | "MFA_DISABLED" | "VIEW_TAX_ID" | "VIEW_W9";
+  entityType: "TRANSACTION" | "JOURNAL_ENTRY" | "ACCOUNT" | "FUND" | "USER" | "SESSION" | "PERIOD" | "OPENING_BALANCE" | "ATTACHMENT" | "VENDOR" | "W9";
   entityId?: string | null;
   description: string;
   oldValue?: Record<string, unknown> | null;

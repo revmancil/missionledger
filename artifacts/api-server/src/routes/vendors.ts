@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, vendors } from "@workspace/db";
+import { db, pool, vendors } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 import { requireAuth, requireAdmin, type AuthUser } from "../lib/auth";
 import { requireFinanceAccess } from "../lib/entitlements";
@@ -137,6 +137,20 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
 router.delete("/:id", requireAuth, requireAdmin, async (req, res) => {
   try {
     const { companyId } = (req as any).user;
+    try {
+      const { rowCount } = await pool.query(
+        `SELECT 1 FROM vendor_w9s WHERE vendor_id = $1 AND company_id = $2 LIMIT 1`,
+        [req.params.id, companyId],
+      );
+      if (rowCount) {
+        return void res.status(409).json({
+          error: "This vendor has a W-9 on file. Someone with finance access needs to delete the W-9 first, or you can keep the vendor.",
+        });
+      }
+    } catch (err) {
+      // 42P01: the W-9 table doesn't exist, so there is nothing to protect.
+      if ((err as { code?: string }).code !== "42P01") throw err;
+    }
     await db.delete(vendors).where(and(eq(vendors.id, req.params.id), eq(vendors.companyId, companyId)));
     res.json({ success: true });
   } catch (error) {
