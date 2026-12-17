@@ -1414,6 +1414,48 @@ async function ensureSchema() {
     "vendor_w9s row level security",
     `ALTER TABLE public.vendor_w9s ENABLE ROW LEVEL SECURITY`,
   );
+
+  // Choices people make on the 1099 list. Kept separate from the books: nothing here
+  // changes a transaction, expense or bill.
+  await ensureAlter(
+    "vendor_1099_settings table",
+    `CREATE TABLE IF NOT EXISTS public.vendor_1099_settings (
+       company_id  TEXT NOT NULL,
+       vendor_id   TEXT NOT NULL,
+       treatment   TEXT NOT NULL,
+       updated_by  TEXT,
+       updated_at  TIMESTAMP NOT NULL DEFAULT NOW(),
+       PRIMARY KEY (company_id, vendor_id)
+     )`,
+  );
+  await ensureAlter(
+    "payee_1099_rules table",
+    `CREATE TABLE IF NOT EXISTS public.payee_1099_rules (
+       company_id  TEXT NOT NULL,
+       payee_key   TEXT NOT NULL,
+       payee       TEXT NOT NULL,
+       vendor_id   TEXT,
+       updated_by  TEXT,
+       updated_at  TIMESTAMP NOT NULL DEFAULT NOW(),
+       PRIMARY KEY (company_id, payee_key)
+     )`,
+  );
+  await ensureAlter(
+    "payment_1099_exclusions table",
+    `CREATE TABLE IF NOT EXISTS public.payment_1099_exclusions (
+       company_id  TEXT NOT NULL,
+       source      TEXT NOT NULL,
+       record_id   TEXT NOT NULL,
+       vendor_id   TEXT NOT NULL,
+       reason      TEXT NOT NULL,
+       updated_by  TEXT,
+       created_at  TIMESTAMP NOT NULL DEFAULT NOW(),
+       PRIMARY KEY (company_id, source, record_id, vendor_id)
+     )`,
+  );
+  for (const table of ["vendor_1099_settings", "payee_1099_rules", "payment_1099_exclusions"]) {
+    await ensureAlter(`${table} row level security`, `ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`);
+  }
 }
 
 async function main() {

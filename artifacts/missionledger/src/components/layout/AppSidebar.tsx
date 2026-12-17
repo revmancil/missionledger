@@ -5,9 +5,10 @@ import {
   Banknote, ClipboardList, RefreshCcw, Wand2, Scale, CalendarCheck,
   ChevronDown, ArrowLeftRight, Shield, AlertTriangle, CheckCircle2,
   CreditCard, PenLine, X, Heart, Target, SlidersHorizontal, Presentation, Users,
-  Receipt, FileText,
+  Receipt, FileText, FileCheck2,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { useEntitlements } from "@/hooks/use-entitlements";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
@@ -49,6 +50,7 @@ const navGroups = [
     items: [
       { href: "/bills", label: "Bills", icon: FileText },
       { href: "/expenses", label: "Expenses", icon: Receipt },
+      { href: "/1099s", label: "1099s", icon: FileCheck2 },
     ]
   },
   {
@@ -88,6 +90,7 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
   const [location] = useLocation();
   const { user, logout, myOrgs, switchOrg, isPlatformAdmin, isImpersonating, exitImpersonation } = useAuth();
   const [switching, setSwitching] = useState(false);
+  const { enterprise, financeAccess } = useEntitlements();
   const canManageUsers = isPlatformAdmin || user?.role === "MASTER_ADMIN" || user?.role === "ADMIN";
   const isBoardRole = user?.role === "OFFICER";
   const boardAllowed = new Set([
@@ -248,6 +251,7 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
             <div className="space-y-1">
               {group.items
                 .filter((item) => !isBoardRole || boardAllowed.has(item.href))
+                .filter((item) => item.href !== "/1099s" || (enterprise && financeAccess))
                 .map((item) => {
                 const isActive = location === item.href;
                 return (

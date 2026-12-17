@@ -255,6 +255,7 @@ export function W9Dialog({
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["w9s"] });
+    void queryClient.invalidateQueries({ queryKey: ["1099s"] });
     void queryClient.invalidateQueries({ queryKey: getGetVendorsQueryKey() });
   };
 
