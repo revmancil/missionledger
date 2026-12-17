@@ -39,7 +39,7 @@ export function useAuth() {
   const { data: myOrgs = [] } = useQuery<any[]>({
     queryKey: ["my-orgs"],
     queryFn: () => apiFetch("/api/auth/my-orgs"),
-    enabled: !!user,
+    enabled: !!user && !(user as any).mustChangePassword,
     staleTime: 60000,
   });
 

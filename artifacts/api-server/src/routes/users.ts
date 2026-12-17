@@ -242,7 +242,7 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
     const { companyId } = (req as any).user;
     const { rows } = await pool.query(
       `SELECT
-         u.id, u.user_id, u.name, u.email, u.role, u.is_active, u.created_at, u.updated_at,
+         u.id, u.user_id, u.name, u.email, u.role, u.is_active, u.must_change_password, u.created_at, u.updated_at,
          COALESCE(ou.finance_access, false) AS finance_access,
          (COALESCE(ou.is_primary, false) OR u.role = 'MASTER_ADMIN') AS is_primary
        FROM users u
@@ -264,6 +264,7 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
         isPrimaryAdmin: !!u.is_primary,
         financeAccess: u.role !== "OFFICER" && (!!u.is_primary || !!u.finance_access),
         isActive: u.is_active,
+        mustChangePassword: !!u.must_change_password,
         createdAt: new Date(u.created_at).toISOString(),
         updatedAt: new Date(u.updated_at).toISOString(),
       }))
@@ -295,6 +296,7 @@ router.post("/", requireAuth, requireAdmin, async (req, res) => {
       name: name || null,
       email: email ? String(email).toLowerCase() : `${String(userId).trim().toLowerCase()}@local.missionledger`,
       password: hashed,
+      mustChangePassword: true,
       role: legacyRole as any,
       isActive: true,
     }).returning();
@@ -420,6 +422,18 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
     // Otherwise any Admin could reset this person's password, or point their email at
     // themselves, and sign in with the finance access only a Primary Admin may hand out.
     const changesSignIn = !!password || !!email || userId !== undefined;
+    if (password && req.params.id === currentUserId) {
+      return void res.status(400).json({ error: "Use Change password to change your own password." });
+    }
+    // A MissionLedger staff account can live inside a customer's organization. Its sign-in
+    // details are never that organization's to change.
+    if (changesSignIn && req.params.id !== currentUserId) {
+      const [staff] = await db.select({ id: users.id }).from(users)
+        .where(and(eq(users.id, req.params.id), eq(users.isPlatformAdmin, true))).limit(1);
+      if (staff) {
+        return void res.status(403).json({ error: "This account's sign-in details can't be changed here." });
+      }
+    }
     if (changesSignIn && !requesterIsPrimary && req.params.id !== currentUserId
         && (await hasGrantedFinanceAccess(req.params.id, companyId))) {
       return void res.status(403).json({ error: "This user has finance access. Only a Primary Admin can change their sign-in details." });
@@ -436,6 +450,7 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
       if (pwError) return void res.status(400).json({ error: pwError });
       updateData.password = await hashPassword(password);
       updateData.passwordChangedAt = new Date();
+      updateData.mustChangePassword = true;
     }
 
     const [before] = await db.select({ role: users.role }).from(users)
@@ -445,6 +460,20 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
       .where(and(eq(users.id, req.params.id), eq(users.companyId, companyId))).returning();
 
     if (!updated) return void res.status(404).json({ error: "Not found" });
+    if (password) {
+      const actor = (req as any).user;
+      logAudit({
+        req,
+        companyId,
+        userId: actor.id,
+        userEmail: actor.email,
+        userName: actor.name,
+        action: "UPDATE",
+        entityType: "USER",
+        entityId: updated.id,
+        description: `Temporary password set for ${updated.name || updated.email}`,
+      });
+    }
     if (legacyRole) {
       await db.update(organizationUsers)
         .set({ role: legacyRole as any, ...(legacyRole === "MASTER_ADMIN" ? { isPrimary: true } : {}) })
@@ -480,6 +509,7 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
       uiRole: targetIsPrimary ? "PRIMARY_ADMIN" : mapLegacyRoleToUi(updated.role),
       isPrimaryAdmin: targetIsPrimary,
       isActive: updated.isActive,
+      mustChangePassword: updated.mustChangePassword,
       createdAt: updated.createdAt.toISOString(),
       updatedAt: updated.updatedAt.toISOString(),
     });

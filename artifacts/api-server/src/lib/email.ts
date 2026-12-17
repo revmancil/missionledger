@@ -65,7 +65,7 @@ export async function sendTeamMemberWelcomeEmail(opts: {
         </div>
         <h2 style="font-size: 22px; font-weight: 600; margin: 0 0 12px;">Welcome to the team</h2>
         <p style="color: #555; line-height: 1.6; margin: 0 0 16px;">
-          <strong>${org}</strong> has created an account for you. Sign in with your <strong>User ID</strong> and the password your administrator set.
+          <strong>${org}</strong> has created an account for you. Sign in with your <strong>User ID</strong> and the temporary password your administrator gave you. You'll be asked to choose your own password.
         </p>
         <p style="color: #555; line-height: 1.6; margin: 0 0 8px;">
           Your User ID: <strong style="font-family: monospace; color: #1b3a6b;">${uid}</strong>

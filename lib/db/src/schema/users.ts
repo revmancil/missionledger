@@ -14,6 +14,8 @@ export const users = pgTable("users", {
   isActive: boolean("is_active").notNull().default(true),
   isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),
   passwordChangedAt: timestamp("password_changed_at"),
+  /** The current password was chosen by someone else (an admin). The API is locked until the user picks their own. */
+  mustChangePassword: boolean("must_change_password").notNull().default(false),
   /** AES-GCM encrypted TOTP seed (see lib/secretBox). Never returned by the API. */
   totpSecret: text("totp_secret"),
   totpEnabled: boolean("totp_enabled").notNull().default(false),

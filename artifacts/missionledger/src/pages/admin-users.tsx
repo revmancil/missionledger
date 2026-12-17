@@ -7,9 +7,22 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { Mail } from "lucide-react";
+import { Copy, KeyRound, Mail, RefreshCw } from "lucide-react";
 import { authJsonFetch, readJsonSafe } from "@/lib/auth-fetch";
 import { apiUrl } from "@/lib/api-base";
+
+/** Easy to read aloud or text to someone: no 0/O, 1/l/I. */
+function generateTemporaryPassword(): string {
+  const alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const limit = 256 - (256 % alphabet.length);
+  let out = "";
+  while (out.length < 12) {
+    for (const byte of crypto.getRandomValues(new Uint8Array(24))) {
+      if (byte < limit && out.length < 12) out += alphabet[byte % alphabet.length];
+    }
+  }
+  return out;
+}
 
 function hasDeliverableEmail(email: string): boolean {
   const e = String(email ?? "").trim();
@@ -28,6 +41,7 @@ type ManagedUser = {
   isPrimaryAdmin: boolean;
   financeAccess: boolean;
   isActive: boolean;
+  mustChangePassword?: boolean;
 };
 
 const ROLE_OPTIONS: UiRole[] = ["PRIMARY_ADMIN", "ADMIN", "PASTOR", "USER", "BOARD"];
@@ -49,7 +63,11 @@ type CompanyFormState = {
 };
 
 export default function AdminUsersPage() {
-  const [companyInfo, setCompanyInfo] = useState<{ companyId: string; companyCode: string; companyName: string; isPrimaryAdmin?: boolean } | null>(null);
+  const [companyInfo, setCompanyInfo] = useState<{ companyId: string; companyCode: string; companyName: string; isPrimaryAdmin?: boolean; myId?: string } | null>(null);
+  const [resetTarget, setResetTarget] = useState<ManagedUser | null>(null);
+  const [tempPassword, setTempPassword] = useState("");
+  const [resetSaving, setResetSaving] = useState(false);
+  const [resetDone, setResetDone] = useState(false);
   const [companyForm, setCompanyForm] = useState<CompanyFormState | null>(null);
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -79,6 +97,7 @@ export default function AdminUsersPage() {
         companyCode: me?.companyCode ?? "",
         companyName: me?.companyName ?? "",
         isPrimaryAdmin: !!me?.isPrimaryAdmin,
+        myId: me?.id ?? "",
       });
       setUsers(Array.isArray(list) ? list : []);
 
@@ -265,6 +284,55 @@ export default function AdminUsersPage() {
       toast.error(err.message || "Failed to transfer ownership");
     } finally {
       setTransferring(false);
+    }
+  }
+
+  function openReset(u: ManagedUser) {
+    setTempPassword(generateTemporaryPassword());
+    setResetDone(false);
+    setResetTarget(u);
+  }
+
+  function closeReset() {
+    setResetTarget(null);
+    setTempPassword("");
+    setResetDone(false);
+  }
+
+  async function confirmReset(e: FormEvent) {
+    e.preventDefault();
+    if (!resetTarget) return;
+    if (tempPassword.length < 8) {
+      toast.error("The temporary password must be at least 8 characters.");
+      return;
+    }
+    setResetSaving(true);
+    try {
+      const res = await authJsonFetch(`api/users/${resetTarget.id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          ...(companyInfo?.companyId ? { "x-company-id-expected": companyInfo.companyId } : {}),
+        },
+        body: JSON.stringify({ password: tempPassword }),
+      });
+      const data = await readJsonSafe<any>(res);
+      if (!res.ok) throw new Error(data?.error ?? "Failed to reset password");
+      setResetDone(true);
+      setUsers((list) => list.map((u) => (u.id === resetTarget.id ? { ...u, mustChangePassword: true } : u)));
+    } catch (err: any) {
+      toast.error(err.message || "Failed to reset password");
+    } finally {
+      setResetSaving(false);
+    }
+  }
+
+  async function copyTempPassword() {
+    try {
+      await navigator.clipboard.writeText(tempPassword);
+      toast.success("Temporary password copied.");
+    } catch {
+      toast.error("Couldn't copy. Select the password and copy it yourself.");
     }
   }
 
@@ -462,7 +530,7 @@ export default function AdminUsersPage() {
           <div className="flex flex-col gap-1">
             <Button onClick={createUser} disabled={saving}>{saving ? "Saving..." : "Create User"}</Button>
             <p className="text-xs text-muted-foreground max-w-xl">
-              After creating a user, you can resend the welcome email from the list below if they did not receive it (requires a real email, not the placeholder @local.missionledger).
+              They'll be asked to choose their own password the first time they sign in. After creating a user, you can resend the welcome email from the list below if they did not receive it (requires a real email, not the placeholder @local.missionledger).
             </p>
           </div>
         </div>
@@ -483,6 +551,11 @@ export default function AdminUsersPage() {
                     <div className="font-medium">{u.name || u.email}</div>
                     <div className="text-xs text-muted-foreground">User ID: {u.userId}</div>
                     <div className="text-xs text-muted-foreground">{u.email}</div>
+                    {u.mustChangePassword && (
+                      <span className="mt-1 inline-flex rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                        Temporary password
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs md:w-36">{u.isPrimaryAdmin ? "PRIMARY ADMIN" : u.uiRole}</div>
                   {u.uiRole !== "BOARD" || u.isPrimaryAdmin ? (
@@ -528,6 +601,18 @@ export default function AdminUsersPage() {
                         {welcomeSendingId === u.id ? "Sending…" : "Welcome email"}
                       </Button>
                     )}
+                    {u.isActive && u.id !== companyInfo?.myId && (canGrantPrimary || (!u.isPrimaryAdmin && !u.financeAccess)) && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="gap-1"
+                        onClick={() => openReset(u)}
+                        title="Give this user a temporary password"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        Reset password
+                      </Button>
+                    )}
                     {canGrantPrimary && !u.isPrimaryAdmin && u.isActive && (
                       <Button
                         variant="outline"
@@ -561,6 +646,72 @@ export default function AdminUsersPage() {
           )}
         </div>
       </div>
+
+      <Dialog
+        open={!!resetTarget}
+        onOpenChange={(open) => {
+          if (!open && !resetSaving) closeReset();
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {resetDone ? "Temporary password set" : `Reset password for ${resetTarget?.name || resetTarget?.email}`}
+            </DialogTitle>
+          </DialogHeader>
+          {resetDone ? (
+            <div className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                Give this to <strong>{resetTarget?.name || resetTarget?.email}</strong> along with their User ID
+                (<strong>{resetTarget?.userId}</strong>). It won't be shown again after you close this.
+              </p>
+              <div className="flex items-center gap-2">
+                <code className="flex-1 select-all break-all rounded-md border border-border bg-muted px-3 py-2 text-sm">
+                  {tempPassword}
+                </code>
+                <Button type="button" variant="outline" size="sm" className="gap-1" onClick={() => void copyTempPassword()}>
+                  <Copy className="h-3.5 w-3.5" /> Copy
+                </Button>
+              </div>
+              <DialogFooter>
+                <Button type="button" onClick={closeReset}>Done</Button>
+              </DialogFooter>
+            </div>
+          ) : (
+            <form onSubmit={confirmReset} className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                Their current password will stop working and they'll be signed out. When they sign in with the
+                temporary password, they'll be asked to choose their own.
+              </p>
+              <div className="space-y-2">
+                <Label htmlFor="temp-password">Temporary password</Label>
+                <div className="flex gap-2">
+                  <Input
+                    id="temp-password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="font-mono"
+                    value={tempPassword}
+                    onChange={(e) => setTempPassword(e.target.value)}
+                    required
+                    minLength={8}
+                  />
+                  <Button type="button" variant="outline" className="shrink-0 gap-1" onClick={() => setTempPassword(generateTemporaryPassword())}>
+                    <RefreshCw className="h-3.5 w-3.5" /> New one
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">Use this one or type your own.</p>
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" disabled={resetSaving} onClick={closeReset}>Cancel</Button>
+                <Button type="submit" disabled={resetSaving || tempPassword.length < 8}>
+                  {resetSaving ? "Saving…" : "Reset password"}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={!!transferTarget}

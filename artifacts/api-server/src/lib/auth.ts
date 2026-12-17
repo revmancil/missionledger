@@ -25,6 +25,9 @@ if (JWT_SECRET.length < 32) {
 }
 const COOKIE_NAME = "ml_session";
 
+/** All a person can do while they are still on a temporary password. */
+const TEMPORARY_PASSWORD_ALLOWED = ["/api/auth/me", "/api/auth/change-password", "/api/auth/logout"];
+
 export interface AuthUser {
   id: string;
   userId?: string;
@@ -39,6 +42,8 @@ export interface AuthUser {
   impersonatedBy?: string;
   /** Set by requireAuth from the database on every request; never read from or written to the token. */
   financeAccess?: boolean;
+  /** Read from the database on every request (and included in the sign-in response); never stored in the token. */
+  mustChangePassword?: boolean;
 }
 
 /** Copy of just the identity fields, safe to re-sign (a decoded token also carries iat/exp, which jwt.sign rejects). */
@@ -122,6 +127,7 @@ export async function requireAuth<P = RouteParams>(req: Request<P>, res: Respons
               u.is_platform_admin    AS u_platform_admin,
               u.role                 AS u_role,
               u.company_id           AS u_company_id,
+              u.must_change_password AS u_must_change_password,
               EXTRACT(EPOCH FROM u.password_changed_at)::float8 AS pw_changed_epoch,
               ou.role                AS ou_role,
               ou.is_active           AS ou_active,
@@ -189,7 +195,16 @@ export async function requireAuth<P = RouteParams>(req: Request<P>, res: Respons
     ((activeMember && (row.ou_primary === true || row.ou_finance === true)) ||
       (row.u_role === "MASTER_ADMIN" && row.u_company_id === claims.companyId));
 
-  const user: AuthUser = { ...claims, role, isPlatformAdmin, financeAccess };
+  const mustChangePassword = row.u_must_change_password === true;
+  const user: AuthUser = { ...claims, role, isPlatformAdmin, financeAccess, mustChangePassword };
+
+  if (mustChangePassword) {
+    const path = requestPath((req as any).originalUrl);
+    if (!TEMPORARY_PASSWORD_ALLOWED.some((p) => pathIsOrUnder(path, p))) {
+      res.status(403).json({ error: "PASSWORD_CHANGE_REQUIRED", message: "Choose your own password to continue." });
+      return;
+    }
+  }
 
   // Enforce company-level guards on every request
   if (user.companyId && !user.isPlatformAdmin && row.c_active !== null && row.c_active !== undefined) {
@@ -239,6 +254,7 @@ export async function requireAuth<P = RouteParams>(req: Request<P>, res: Respons
       "/api/custom-reports/templates",
       "/api/auth/logout",
       "/api/auth/switch-org",
+      "/api/auth/change-password",
     ];
     if (!boardWriteAllowlist.some((p) => pathIsOrUnder(path, p))) {
       res.status(403).json({ error: "READ_ONLY_ROLE", message: "Board role is read-only." });

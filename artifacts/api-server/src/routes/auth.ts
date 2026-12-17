@@ -40,10 +40,10 @@ function setSessionCookie(res: any, token: string) {
   });
 }
 
-function setCookieAndRespond(res: any, authUser: AuthUser, status = 200) {
+function setCookieAndRespond(res: any, authUser: AuthUser, status = 200, mustChangePassword = false) {
   const token = signToken(authUser);
   setSessionCookie(res, token);
-  res.status(status).json({ ...authUser, token });
+  res.status(status).json({ ...authUser, mustChangePassword, token });
 }
 
 /**
@@ -231,7 +231,7 @@ router.post("/login", loginAccountLimiter, async (req, res) => {
       description: `User logged in: ${user.email} (${company.companyCode})`,
     });
 
-    setCookieAndRespond(res, authUser);
+    setCookieAndRespond(res, authUser, 200, user.mustChangePassword);
   } catch (error) {
     console.error("Login error:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -313,7 +313,7 @@ router.post("/register", async (req, res) => {
         isPlatformAdmin: existing.isPlatformAdmin,
       };
 
-      setCookieAndRespond(res, authUser);
+      setCookieAndRespond(res, authUser, 200, existing.mustChangePassword);
       return;
     }
 
@@ -572,7 +572,7 @@ router.post("/admin-login", loginAccountLimiter, async (req, res) => {
       isPlatformAdmin: true,
     };
 
-    setCookieAndRespond(res, authUser);
+    setCookieAndRespond(res, authUser, 200, user.mustChangePassword);
   } catch (err) {
     console.error("Admin login error:", err);
     res.status(500).json({ error: "Internal server error" });
@@ -693,10 +693,13 @@ router.post("/change-password", requireAuth, async (req, res) => {
     if (!valid) {
       return void res.status(401).json({ error: "Current password is incorrect." });
     }
+    if (await comparePassword(newPassword, row.password)) {
+      return void res.status(400).json({ error: "Choose a password that's different from your current one." });
+    }
 
     const hashed = await hashPassword(newPassword);
     const now = new Date();
-    await db.update(users).set({ password: hashed, passwordChangedAt: now, updatedAt: now }).where(eq(users.id, userId));
+    await db.update(users).set({ password: hashed, passwordChangedAt: now, mustChangePassword: false, updatedAt: now }).where(eq(users.id, userId));
 
     // Every session issued before now is now invalid (including this one), so hand the
     // caller a fresh token instead of signing them out of the device they just used.

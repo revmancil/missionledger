@@ -1,4 +1,4 @@
-import { Switch, Route, Router as WouterRouter, Redirect } from "wouter";
+import { Switch, Route, Router as WouterRouter, Redirect, useLocation } from "wouter";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -47,6 +47,7 @@ import DonorDirectoryPage from "@/pages/donor-directory";
 import BillingPage from "@/pages/billing";
 import ForgotPasswordPage from "@/pages/auth/forgot-password";
 import ResetPasswordPage from "@/pages/auth/reset-password";
+import SetPasswordPage from "@/pages/auth/set-password";
 import TermsPage from "@/pages/terms";
 import PrivacyPage from "@/pages/privacy";
 import NotFound from "@/pages/not-found";
@@ -173,6 +174,24 @@ function Router() {
   );
 }
 
+/** Pages that work the same whether or not someone is signed in. */
+const PUBLIC_PATHS = new Set([
+  "/", "/login", "/register", "/forgot-password", "/reset-password", "/terms", "/privacy", "/give",
+  "/pricing", "/features", "/about", "/security", "/compare/quickbooks", "/admin/login",
+]);
+
+function SignedInRouter() {
+  const { user } = useAuth();
+  // The API refuses everything else until they do, so there is nothing to show behind this.
+  if (user?.mustChangePassword) return <SetPasswordPage />;
+  return <Router />;
+}
+
+function GatedRouter() {
+  const [location] = useLocation();
+  return PUBLIC_PATHS.has(location) ? <Router /> : <SignedInRouter />;
+}
+
 function App() {
   return (
     <ErrorBoundary>
@@ -181,7 +200,7 @@ function App() {
           <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
             <FinancialSyncProvider>
               <ErrorBoundary>
-                <Router />
+                <GatedRouter />
               </ErrorBoundary>
             </FinancialSyncProvider>
           </WouterRouter>

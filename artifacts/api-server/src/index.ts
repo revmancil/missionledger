@@ -602,6 +602,12 @@ async function ensureSchema() {
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMP`,
   );
 
+  // Temporary passwords set by an admin. Fatal: requireAuth reads it on every request.
+  await ensureAlterThrow(
+    "users.must_change_password",
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE`,
+  );
+
   // TOTP multi-factor auth for platform admins. Fatal for the same reason as above.
   await ensureAlterThrow("users.totp_secret", `ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT`);
   await ensureAlterThrow(
