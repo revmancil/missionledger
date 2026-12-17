@@ -6,6 +6,7 @@ import { sendSubscriptionConfirmedEmail } from "../lib/email";
 import { getUncachableStripeClient } from "../lib/stripeClient";
 import { stripeStorage } from "../lib/stripeStorage";
 import { getPublicFrontendBase } from "../lib/frontendUrl";
+import { checkSubscriptionIfDue, checkSubscriptionNow } from "../lib/subscriptionSync";
 
 const router = Router();
 
@@ -99,8 +100,15 @@ router.get("/plans", async (_req, res) => {
 router.get("/subscription", requireAuth, async (req, res) => {
   try {
     const { companyId } = (req as any).user;
-    const [company] = await db.select().from(companies).where(eq(companies.id, companyId));
+    let [company] = await db.select().from(companies).where(eq(companies.id, companyId));
     if (!company) return void res.status(404).json({ error: "Company not found" });
+
+    // The app decides whether to show the paywall from this response, so it has to reflect
+    // a payment that was just made.
+    const checked = await checkSubscriptionIfDue(companyId, company.subscriptionStatus);
+    if (checked?.status && checked.status !== company.subscriptionStatus) {
+      [company] = await db.select().from(companies).where(eq(companies.id, companyId));
+    }
 
     const { rows: compedRows } = await pool.query(
       `SELECT is_comped, comped_note FROM companies WHERE id = $1 LIMIT 1`,
@@ -111,7 +119,8 @@ router.get("/subscription", requireAuth, async (req, res) => {
 
     let subscription = null;
     if (company.stripeSubscriptionId) {
-      subscription = await stripeStorage.getSubscription(company.stripeSubscriptionId);
+      // Display detail only, from the sync tables, which may not exist or be current.
+      subscription = await stripeStorage.getSubscription(company.stripeSubscriptionId).catch(() => null);
     }
 
     const trialExpiry = new Date(company.createdAt);
@@ -151,6 +160,12 @@ router.post("/checkout", requireAuth, requireAdmin, async (req, res) => {
 
     const [company] = await db.select().from(companies).where(eq(companies.id, companyId));
     if (!company) return void res.status(404).json({ error: "Company not found" });
+
+    if (company.stripeCustomerId && (await checkSubscriptionNow(companyId)).payingInStripe) {
+      return void res.status(409).json({
+        error: "Your organization already has an active subscription. Refresh the page. To change plans or your card, use Manage Billing.",
+      });
+    }
 
     let customerId = company.stripeCustomerId;
     if (!customerId) {

@@ -5,6 +5,7 @@ import { eq, and } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { isSubscriptionExemptPath, pathIsOrUnder, requestPath } from "./requestPath";
+import { checkSubscriptionIfDue } from "./subscriptionSync";
 
 if (!process.env.JWT_SECRET) {
   throw new Error(
@@ -202,24 +203,27 @@ export async function requireAuth<P = RouteParams>(req: Request<P>, res: Respons
     //    exempt so users can pay. (Comped accounts must still fall through to the role
     //    checks below.)
     if (!row.c_is_comped && !isSubscriptionExemptPath((req as any).originalUrl)) {
-      const subscriptionStatus = row.c_subscription_status;
-      if (subscriptionStatus === "ACTIVE") {
-        // valid — fall through
-      } else if (subscriptionStatus === "TRIAL") {
-        const trialExpiry = new Date(String(row.c_created_at));
-        trialExpiry.setDate(trialExpiry.getDate() + 14);
-        if (new Date() > trialExpiry) {
-          res.status(402).json({
-            error: "SUBSCRIPTION_REQUIRED",
-            message: "Your free trial has expired. Please subscribe to continue using MissionLedger.",
-          });
-          return;
-        }
-      } else {
-        // INACTIVE or CANCELLED
+      let subscriptionStatus = String(row.c_subscription_status);
+      const trialExpiry = new Date(String(row.c_created_at));
+      trialExpiry.setDate(trialExpiry.getDate() + 14);
+      const allows = (status: string) =>
+        status === "ACTIVE" || (status === "TRIAL" && new Date() <= trialExpiry);
+
+      if (!allows(subscriptionStatus)) {
+        // They may have paid since we last looked. Ask Stripe before turning them away.
+        const checked = await checkSubscriptionIfDue(user.companyId, subscriptionStatus);
+        if (checked?.status) subscriptionStatus = checked.status;
+      } else if (subscriptionStatus === "ACTIVE") {
+        // In the background, roughly hourly: notices a cancellation without slowing anyone down.
+        void checkSubscriptionIfDue(user.companyId, subscriptionStatus);
+      }
+
+      if (!allows(subscriptionStatus)) {
         res.status(402).json({
           error: "SUBSCRIPTION_REQUIRED",
-          message: "An active subscription is required to access this feature.",
+          message: subscriptionStatus === "TRIAL"
+            ? "Your free trial has expired. Please subscribe to continue using MissionLedger."
+            : "An active subscription is required to access this feature.",
         });
         return;
       }
