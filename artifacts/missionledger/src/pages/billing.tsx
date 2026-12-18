@@ -22,11 +22,21 @@ interface Plan {
   prices: Price[];
 }
 
+interface CurrentPlan {
+  priceId: string;
+  /** Same as the plan id in the plan list. */
+  productId: string;
+  interval: "month" | "year";
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+}
+
 interface SubscriptionInfo {
   subscriptionStatus: string;
   stripeSubscriptionId: string | null;
   stripeCustomerId: string | null;
   subscription: any;
+  currentPlan?: CurrentPlan | null;
   isComped?: boolean;
   compedNote?: string | null;
 }
@@ -93,6 +103,8 @@ export default function BillingPage() {
       .then((r) => r.json())
       .then((info) => {
         setSubscriptionInfo(info);
+        // Show prices the way they're billed, so the choice in front of them is a change.
+        if (info?.currentPlan?.interval) setBillingInterval(info.currentPlan.interval);
         const params = new URLSearchParams(window.location.search);
         if (params.get("success") === "1") {
           window.history.replaceState({}, "", window.location.pathname);
@@ -123,6 +135,24 @@ export default function BillingPage() {
     }
   };
 
+  const handleChangePlan = async (priceId: string) => {
+    setCheckingOut(priceId);
+    try {
+      const res = await fetch("/api/stripe/change-plan", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ priceId }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Failed to open plan changes");
+      window.location.href = json.url;
+    } catch (err: any) {
+      toast.error(err.message || "Failed to open plan changes");
+      setCheckingOut(null);
+    }
+  };
+
   const handlePortal = async () => {
     setOpeningPortal(true);
     try {
@@ -145,6 +175,11 @@ export default function BillingPage() {
   const compedNote = subscriptionInfo?.compedNote ?? null;
   const currentStatus = isComped ? "COMPED" : (subscriptionInfo?.subscriptionStatus || "TRIAL");
   const hasActiveSubscription = currentStatus === "ACTIVE";
+  const currentPlan = hasActiveSubscription ? (subscriptionInfo?.currentPlan ?? null) : null;
+  const currentPlanName = currentPlan ? plans.find((p) => p.id === currentPlan.productId)?.name : undefined;
+  const periodEnd = currentPlan?.currentPeriodEnd
+    ? new Date(currentPlan.currentPeriodEnd).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
+    : null;
 
   const maxSavingsPct = plans.reduce((max, plan) => {
     const monthly = plan.prices.find(p => p.recurring?.interval === "month");
@@ -207,9 +242,18 @@ export default function BillingPage() {
                 <div className="flex items-center gap-3">
                   <CreditCard className="w-5 h-5 text-muted-foreground" />
                   <div>
-                    <p className="text-sm font-medium">Subscription active</p>
+                    <p className="text-sm font-medium">
+                      {currentPlanName && currentPlan
+                        ? `${currentPlanName} plan, billed ${currentPlan.interval === "year" ? "annually" : "monthly"}`
+                        : "Subscription active"}
+                    </p>
+                    {currentPlan && periodEnd && (
+                      <p className="text-xs text-muted-foreground">
+                        {currentPlan.cancelAtPeriodEnd ? `Ends on ${periodEnd}` : `Renews on ${periodEnd}`}
+                      </p>
+                    )}
                     <p className="text-xs text-muted-foreground">
-                      Manage your billing details, update payment method, or cancel in the billing portal.
+                      Pick a plan below to switch, or manage your card and invoices in the billing portal.
                     </p>
                   </div>
                 </div>
@@ -301,6 +345,8 @@ export default function BillingPage() {
                 const yearlyPrice  = plan.prices.find(p => p.recurring?.interval === "year");
                 const activePrice  = billingInterval === "year" ? (yearlyPrice || monthlyPrice) : (monthlyPrice || yearlyPrice);
                 const isPopular    = plan.metadata?.featured === "true" || plan.name === "Professional";
+                const isYourPlan   = !!currentPlan && currentPlan.productId === plan.id;
+                const isCurrentPrice = !!currentPlan && !!activePrice && currentPlan.priceId === activePrice.id;
 
                 const features: string[] = plan.metadata?.features
                   ? plan.metadata.features.split("|")
@@ -321,7 +367,13 @@ export default function BillingPage() {
                       isPopular ? "border-primary ring-1 ring-primary/20" : ""
                     }`}
                   >
-                    {isPopular && (
+                    {isYourPlan ? (
+                      <div className="absolute -top-3 left-1/2 -translate-x-1/2">
+                        <span className="bg-emerald-600 text-white text-xs font-semibold px-3 py-1 rounded-full">
+                          Your plan
+                        </span>
+                      </div>
+                    ) : isPopular && (
                       <div className="absolute -top-3 left-1/2 -translate-x-1/2">
                         <span className="bg-primary text-primary-foreground text-xs font-semibold px-3 py-1 rounded-full">
                           Most Popular
@@ -390,13 +442,19 @@ export default function BillingPage() {
                           <Button
                             className="w-full"
                             variant={isPopular ? "default" : "outline"}
-                            disabled={!!checkingOut || hasActiveSubscription}
-                            onClick={() => handleCheckout(activePrice.id)}
+                            disabled={!!checkingOut || isCurrentPrice}
+                            onClick={() => (hasActiveSubscription ? handleChangePlan(activePrice.id) : handleCheckout(activePrice.id))}
                           >
                             {checkingOut === activePrice.id
                               ? "Redirecting…"
+                              : isCurrentPrice
+                              ? "Current plan"
+                              : hasActiveSubscription && isYourPlan
+                              ? `Switch to ${billingInterval === "year" ? "annual" : "monthly"} billing`
+                              : hasActiveSubscription && currentPlan
+                              ? `Switch to ${plan.name}`
                               : hasActiveSubscription
-                              ? "Current Plan"
+                              ? "Change plan"
                               : billingInterval === "year"
                               ? "Subscribe Annually"
                               : "Subscribe Monthly"}

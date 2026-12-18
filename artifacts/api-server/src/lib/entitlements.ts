@@ -80,6 +80,11 @@ async function planFromStripeApi(customerId: string): Promise<PlanName | null> {
   }
 }
 
+/** Forget what we last heard from Stripe, e.g. right after the customer changed plans. */
+export function forgetCachedPlan(customerId: string): void {
+  livePlans.delete(customerId);
+}
+
 export async function getEntitlements(companyId: string): Promise<Entitlements> {
   const { rows } = await pool.query(
     `SELECT enterprise_override, stripe_customer_id FROM companies WHERE id = $1 LIMIT 1`,

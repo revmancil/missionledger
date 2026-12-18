@@ -7,6 +7,8 @@ import { getUncachableStripeClient } from "../lib/stripeClient";
 import { stripeStorage } from "../lib/stripeStorage";
 import { getPublicFrontendBase } from "../lib/frontendUrl";
 import { checkSubscriptionIfDue, checkSubscriptionNow } from "../lib/subscriptionSync";
+import { describeSubscription, type CurrentPlan } from "../lib/billingPlan";
+import { forgetCachedPlan } from "../lib/entitlements";
 
 const router = Router();
 
@@ -36,6 +38,22 @@ async function purchasablePriceIds(): Promise<Set<string>> {
     for (const p of prices.data) if (p.recurring) ids.add(p.id);
   }
   return ids;
+}
+
+/** What this customer is paying for, straight from Stripe. Null if they aren't paying or Stripe can't be reached. */
+async function loadCurrentPlan(customerId: string | null | undefined): Promise<CurrentPlan | null> {
+  if (!customerId) return null;
+  try {
+    const stripe = await getUncachableStripeClient();
+    const list = await stripe.subscriptions.list(
+      { customer: customerId, status: "all", limit: 20 },
+      { timeout: 6_000, maxNetworkRetries: 0 },
+    );
+    return describeSubscription(list.data);
+  } catch (err: any) {
+    console.error("Could not load the current plan from Stripe:", err.message);
+    return null;
+  }
 }
 
 router.get("/plans", async (_req, res) => {
@@ -117,6 +135,22 @@ router.get("/subscription", requireAuth, async (req, res) => {
     const isComped = compedRows[0]?.is_comped ?? false;
     const compedNote = compedRows[0]?.comped_note ?? null;
 
+    // Opening the billing page is how people come back from changing plans, so don't serve a stale plan.
+    if (company.stripeCustomerId) forgetCachedPlan(company.stripeCustomerId);
+    const livePlan = !isComped && company.subscriptionStatus === "ACTIVE"
+      ? await loadCurrentPlan(company.stripeCustomerId)
+      : null;
+    // The browser only needs to know which plan to highlight, not Stripe's internal ids.
+    const currentPlan = livePlan
+      ? {
+          priceId: livePlan.priceId,
+          productId: livePlan.productId,
+          interval: livePlan.interval,
+          currentPeriodEnd: livePlan.currentPeriodEnd,
+          cancelAtPeriodEnd: livePlan.cancelAtPeriodEnd,
+        }
+      : null;
+
     let subscription = null;
     if (company.stripeSubscriptionId) {
       // Display detail only, from the sync tables, which may not exist or be current.
@@ -138,6 +172,7 @@ router.get("/subscription", requireAuth, async (req, res) => {
       subscription,
       isComped,
       compedNote,
+      currentPlan,
     });
   } catch (err: any) {
     console.error("Error fetching subscription:", err.message);
@@ -192,6 +227,47 @@ router.post("/checkout", requireAuth, requireAdmin, async (req, res) => {
   } catch (err: any) {
     console.error("Checkout error:", err.message);
     res.status(500).json({ error: "Failed to create checkout session" });
+  }
+});
+
+// Switch plan or billing interval. Stripe shows the customer the exact prorated amounts on its
+// own confirmation page and only changes anything once they confirm there.
+router.post("/change-plan", requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const { companyId } = (req as any).user;
+    const { priceId } = req.body ?? {};
+    if (typeof priceId !== "string" || !priceId || !(await purchasablePriceIds()).has(priceId)) {
+      return void res.status(400).json({ error: "That plan is not available." });
+    }
+
+    const [company] = await db.select().from(companies).where(eq(companies.id, companyId));
+    if (!company) return void res.status(404).json({ error: "Company not found" });
+    const current = await loadCurrentPlan(company.stripeCustomerId);
+    if (!company.stripeCustomerId || !current) {
+      return void res.status(409).json({ error: "There's no active subscription to change. Choose a plan to subscribe instead." });
+    }
+    if (current.priceId === priceId) {
+      return void res.status(400).json({ error: "That's already your plan." });
+    }
+
+    const stripe = await getUncachableStripeClient();
+    const session = await stripe.billingPortal.sessions.create({
+      customer: company.stripeCustomerId,
+      return_url: `${getPublicFrontendBase(req)}/billing`,
+      flow_data: {
+        type: "subscription_update_confirm",
+        subscription_update_confirm: {
+          subscription: current.subscriptionId,
+          items: [{ id: current.itemId, price: priceId, quantity: 1 }],
+        },
+      },
+    });
+    res.json({ url: session.url });
+  } catch (err: any) {
+    console.error("Change plan error:", err.message);
+    res.status(502).json({
+      error: "We couldn't open plan changes right now. Use Manage Billing, or contact support and we'll switch it for you.",
+    });
   }
 });
 
