@@ -104,6 +104,7 @@ interface Transaction {
 }
 type StatusFilter = "ALL" | "UNCLEARED" | "CLEARED" | "RECONCILED" | "VOID";
 type CategoryFilter = "ALL" | "UNCATEGORIZED";
+const PAGE_SIZE = 200;
 
 function txYmd(dateStr: string): string {
   return format(parseISO(dateStr), "yyyy-MM-dd");
@@ -801,6 +802,31 @@ export default function BankRegisterPage() {
   }
   const withBalance = filtered.map((t) => ({ ...t, runningBalance: balanceMap.get(t.id) ?? 0 }));
 
+  // Years of history is thousands of lines; drawing them all at once freezes the browser.
+  // Balances and totals above are still worked out over every line.
+  const [page, setPage] = useState(0);
+  const filterKey = `${selectedBank}|${statusFilter}|${categoryFilter}|${beforeDateFilter ?? ""}`;
+  const [pageFor, setPageFor] = useState(filterKey);
+  if (pageFor !== filterKey) { setPageFor(filterKey); setPage(0); }
+  const pageCount = Math.max(1, Math.ceil(withBalance.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const visibleRows = withBalance.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+  const pager = withBalance.length > PAGE_SIZE && (
+    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-muted-foreground">
+      <span>
+        {(safePage * PAGE_SIZE + 1).toLocaleString()}–{(safePage * PAGE_SIZE + visibleRows.length).toLocaleString()} of{" "}
+        {withBalance.length.toLocaleString()} · {format(parseISO(visibleRows[visibleRows.length - 1].date), "MMM yyyy")} to{" "}
+        {format(parseISO(visibleRows[0].date), "MMM yyyy")}
+      </span>
+      <div className="flex gap-1">
+        <Button type="button" size="sm" variant="outline" disabled={safePage === 0} onClick={() => setPage(0)}>Newest</Button>
+        <Button type="button" size="sm" variant="outline" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>Newer</Button>
+        <Button type="button" size="sm" variant="outline" disabled={safePage >= pageCount - 1} onClick={() => setPage(safePage + 1)}>Older</Button>
+        <Button type="button" size="sm" variant="outline" disabled={safePage >= pageCount - 1} onClick={() => setPage(pageCount - 1)}>Oldest</Button>
+      </div>
+    </div>
+  );
+
   const totals = filtered.reduce(
     (acc, t) => {
       if (!t.isVoid) {
@@ -1103,7 +1129,12 @@ export default function BankRegisterPage() {
           toast.error("Choose a CSV file exported from your bank.");
           return;
         }
-        const csvText = await file.text();
+        // Some banks download CSV as UTF-16, which file.text() would read as gibberish.
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le"
+          : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be"
+          : bytes[1] === 0 && bytes[3] === 0 ? "utf-16le" : "utf-8";
+        const csvText = new TextDecoder(encoding).decode(bytes);
         const res = await fetch(apiUrl("/api/transactions/import-statement"), {
           method: "POST",
           credentials: "include",
@@ -1393,7 +1424,7 @@ export default function BankRegisterPage() {
                 </tr>
               )}
 
-              {withBalance.map((tx, idx) => {
+              {visibleRows.map((tx, idx) => {
                 const expanded = expandedRows.has(tx.id);
                 const isVoid = tx.isVoid;
                 const isDebit = tx.type === "DEBIT";
@@ -1604,6 +1635,7 @@ export default function BankRegisterPage() {
             </tbody>
           </table>
         </div>
+        {pager}
 
         {/* ── Footer totals ───────────────────────────── */}
         {filtered.length > 0 && (

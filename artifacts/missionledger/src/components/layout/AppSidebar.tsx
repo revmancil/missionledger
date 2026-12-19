@@ -5,7 +5,7 @@ import {
   Banknote, ClipboardList, RefreshCcw, Wand2, Scale, CalendarCheck,
   ChevronDown, ArrowLeftRight, Shield, AlertTriangle, CheckCircle2,
   CreditCard, PenLine, X, Heart, Target, SlidersHorizontal, Presentation, Users,
-  Receipt, FileText, FileCheck2,
+  Receipt, FileText, FileCheck2, Upload,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useEntitlements } from "@/hooks/use-entitlements";
@@ -25,6 +25,9 @@ import { ChangePasswordDialog } from "@/components/ChangePasswordDialog";
 import { givingNavLabel, giverDirectoryLabel } from "@/lib/org-terminology";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+/** Pages that need the Enterprise plan and finance access. The API enforces the same rules. */
+const ENTERPRISE_FINANCE_PAGES = new Set(["/1099s", "/import/quickbooks"]);
 
 const navGroups = [
   {
@@ -65,6 +68,7 @@ const navGroups = [
       { href: "/trial-balance", label: "Trial Balance", icon: Scale },
       { href: "/period-close", label: "Period Close", icon: CalendarCheck },
       { href: "/funds", label: "Funds", icon: Wallet },
+      { href: "/import/quickbooks", label: "Import from QuickBooks", icon: Upload },
     ]
   },
   {
@@ -251,7 +255,7 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
             <div className="space-y-1">
               {group.items
                 .filter((item) => !isBoardRole || boardAllowed.has(item.href))
-                .filter((item) => item.href !== "/1099s" || (enterprise && financeAccess))
+                .filter((item) => !ENTERPRISE_FINANCE_PAGES.has(item.href) || (enterprise && financeAccess))
                 .map((item) => {
                 const isActive = location === item.href;
                 return (

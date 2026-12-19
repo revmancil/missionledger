@@ -44,22 +44,14 @@ interface RawEntry {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 /**
- * Given the transaction type (CREDIT = income/deposit, DEBIT = expense/payment)
- * and a COA account type, determine the normal debit/credit direction for the
- * CATEGORY side of a simple (non-split) transaction.
+ * The CATEGORY side of a simple (non-split) transaction is always the opposite of the bank side,
+ * whatever kind of account it is filed to.
  *
- *  CREDIT (income)  → INCOME accounts are CREDITED, bank is DEBITED
- *  DEBIT  (expense) → EXPENSE accounts are DEBITED, bank is CREDITED
+ *  CREDIT (money in)  → bank is DEBITED, category is CREDITED (income; a refund of an expense)
+ *  DEBIT  (money out) → bank is CREDITED, category is DEBITED (expense; a returned deposit)
  */
-function categoryEntryType(
-  txType: "CREDIT" | "DEBIT",
-  coaType: string
-): "DEBIT" | "CREDIT" {
-  if (txType === "CREDIT") {
-    return coaType === "EXPENSE" ? "DEBIT" : "CREDIT";
-  } else {
-    return coaType === "INCOME" ? "CREDIT" : "DEBIT";
-  }
+function categoryEntryType(txType: "CREDIT" | "DEBIT"): "DEBIT" | "CREDIT" {
+  return txType === "CREDIT" ? "CREDIT" : "DEBIT";
 }
 
 /**
@@ -213,7 +205,7 @@ export async function generateGlEntries(
 
     // Category side: propagate functionalType only for EXPENSE accounts
     if (catCoa) {
-      const catType = categoryEntryType(tx.type, catCoa.type);
+      const catType = categoryEntryType(tx.type);
       rawEntries.push({
         accountId: catCoa.id,
         accountCode: catCoa.code,

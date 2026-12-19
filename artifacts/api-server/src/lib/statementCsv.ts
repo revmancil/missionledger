@@ -52,9 +52,19 @@ function parseCsvLine(line: string): string[] {
 export function parseCsvToObjects(csvText: string): Record<string, string>[] {
   const lines = csvText.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (lines.length < 2) return [];
-  const headers = parseCsvLine(lines[0]);
+  // Some banks put the account name and period above the column headings.
+  let top = 0;
+  for (let i = 0; i < Math.min(lines.length, 30); i++) {
+    const cells = parseCsvLine(lines[i]).map((c) => c.toLowerCase());
+    if (cells.some((c) => /^(post|posting|posted|trans|transaction)? ?date$/.test(c))
+      && cells.some((c) => /amount|debit|credit|withdrawal|deposit/.test(c))) {
+      top = i;
+      break;
+    }
+  }
+  const headers = parseCsvLine(lines[top]);
   const rows: Record<string, string>[] = [];
-  for (let i = 1; i < lines.length; i++) {
+  for (let i = top + 1; i < lines.length; i++) {
     const cells = parseCsvLine(lines[i]);
     if (cells.length === 1 && cells[0] === "") continue;
     const row: Record<string, string> = {};

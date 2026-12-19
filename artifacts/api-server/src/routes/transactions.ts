@@ -1,6 +1,8 @@
 import { Router, type Request } from "express";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import {
-  db, transactions, transactionSplits, chartOfAccounts, accounts,
+  db, pool, transactions, transactionSplits, chartOfAccounts, accounts,
   bankAccounts, funds, vendors, companies, journalEntryLines, donations,
   glEntries, journalEntries,
 } from "@workspace/db";
@@ -20,6 +22,8 @@ import { toIsoStringOrNull, asDate } from "../lib/safeIso";
 import { stringifyJsonForApi } from "../lib/jsonSafe";
 import { listTransactionRowsForCompany, loadSplitRowsByTransactionIds } from "../lib/transactionList";
 import { recomputeBankBalanceFromTransactions as recomputeBankBalance } from "../lib/bankBalance";
+
+const gzipAsync = promisify(gzip);
 
 async function getClosedUntil(companyId: string): Promise<Date | null> {
   const [co] = await db.select({ closedUntil: companies.closedUntil }).from(companies).where(eq(companies.id, companyId));
@@ -195,6 +199,8 @@ async function commitStatementImportRows(
   rows: StatementImportRow[],
   parseErrors: string[],
   auditSuffix: string,
+  /** A bank's own CSV lists each line once, so two identical lines are two real transactions. */
+  keepRepeats = false,
 ): Promise<{
   imported: number;
   skippedDuplicates: number;
@@ -211,6 +217,14 @@ async function commitStatementImportRows(
   let skippedDuplicates = 0;
   let skippedLockedPeriod = 0;
   const batchSeen = new Set<string>();
+  // Days already brought in by a history import are the same statement lines under tidier names,
+  // so the duplicate check below would not recognize them.
+  const { rows: imported } = await pool.query(
+    `SELECT MAX(summary->>'to') AS "to" FROM qbo_import_batches
+      WHERE company_id = $1 AND kind = 'HISTORY' AND undone_at IS NULL AND summary->>'bankAccountId' = $2`,
+    [companyId, bankAccountId],
+  );
+  const historyThrough: string | null = imported[0]?.to ?? null;
   const candidates: Array<{
     date: Date;
     payee: string;
@@ -224,8 +238,12 @@ async function commitStatementImportRows(
       skippedLockedPeriod++;
       continue;
     }
+    if (historyThrough && r.date.toISOString().slice(0, 10) <= historyThrough) {
+      skippedDuplicates++;
+      continue;
+    }
     const fingerprint = buildFingerprint(r.amount, r.date, r.payee);
-    if (batchSeen.has(fingerprint)) {
+    if (!keepRepeats && batchSeen.has(fingerprint)) {
       skippedDuplicates++;
       continue;
     }
@@ -236,7 +254,7 @@ async function commitStatementImportRows(
   let finalRows = candidates;
   if (candidates.length > 0) {
     const fps = candidates.map((c) => c.fingerprint);
-    const existingFp = new Set<string>();
+    const existingFp = new Map<string, number>();
     const chunkSize = 400;
     for (let i = 0; i < fps.length; i += chunkSize) {
       const part = [...new Set(fps.slice(i, i + chunkSize))].filter(
@@ -254,10 +272,15 @@ async function commitStatementImportRows(
           ),
         );
       for (const h of hits) {
-        if (h.f) existingFp.add(h.f);
+        if (h.f) existingFp.set(h.f, (existingFp.get(h.f) ?? 0) + 1);
       }
     }
-    finalRows = candidates.filter((c) => !existingFp.has(c.fingerprint));
+    // Each line already in the register accounts for one matching line in the file, no more.
+    finalRows = candidates.filter((c) => {
+      const left = existingFp.get(c.fingerprint) ?? 0;
+      if (left > 0) existingFp.set(c.fingerprint, left - 1);
+      return left === 0;
+    });
     skippedDuplicates += candidates.length - finalRows.length;
   }
 
@@ -486,7 +509,14 @@ router.get("/", requireAuth, async (req, res) => {
       transactions: serialized,
     };
     res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.send(stringifyJsonForApi(payload));
+    res.vary("Accept-Encoding");
+    const text = stringifyJsonForApi(payload);
+    // A register with years of history is megabytes of repetitive JSON; it shrinks about 15 to 1.
+    if (text.length > 100_000 && req.acceptsEncodings("gzip")) {
+      res.setHeader("Content-Encoding", "gzip");
+      return void res.send(await gzipAsync(text));
+    }
+    res.send(text);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error("Get transactions error:", msg, err);
@@ -690,6 +720,7 @@ router.post("/import-statement", requireAuth, requireAdmin, async (req, res) => 
       ok,
       parseErrors,
       "bank statement CSV",
+      true,
     );
     res.json(result);
   } catch (err: any) {
@@ -899,7 +930,10 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
     const effectiveDateVal = date ? new Date(`${String(date).slice(0, 10)}T12:00:00.000Z`) : existing.date;
     const effectivePayee   = payee ?? existing.payee;
     const newFingerprint = buildFingerprint(effectiveAmount, effectiveDateVal, effectivePayee);
-    const dup = await findDuplicate(companyId, newFingerprint, req.params.id);
+    // Only when date, amount or payee change: re-filing one of two identical statement lines is fine.
+    const dup = newFingerprint === existing.transactionFingerprint
+      ? null
+      : await findDuplicate(companyId, newFingerprint, req.params.id);
     if (dup) {
       return void res.status(409).json({
         error: "Duplicate Detected: This transaction is already in the Register.",

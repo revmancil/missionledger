@@ -1462,6 +1462,49 @@ async function ensureSchema() {
   for (const table of ["vendor_1099_settings", "payee_1099_rules", "payment_1099_exclusions"]) {
     await ensureAlter(`${table} row level security`, `ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`);
   }
+
+  // QuickBooks import. A batch is one confirmed import step; its items are what it created, so
+  // the step can be undone. The map remembers which MissionLedger account each QuickBooks
+  // account was matched or created as, for when the history is imported.
+  await ensureAlter(
+    "qbo_import_batches table",
+    `CREATE TABLE IF NOT EXISTS public.qbo_import_batches (
+       id          TEXT PRIMARY KEY,
+       company_id  TEXT NOT NULL,
+       kind        TEXT NOT NULL,
+       file_name   TEXT,
+       summary     JSONB NOT NULL DEFAULT '{}'::jsonb,
+       created_by  TEXT,
+       created_at  TIMESTAMP NOT NULL DEFAULT NOW(),
+       undone_at   TIMESTAMP
+     )`,
+  );
+  await ensureAlter(
+    "qbo_import_items table",
+    `CREATE TABLE IF NOT EXISTS public.qbo_import_items (
+       batch_id     TEXT NOT NULL,
+       company_id   TEXT NOT NULL,
+       entity_type  TEXT NOT NULL,
+       entity_id    TEXT NOT NULL,
+       PRIMARY KEY (batch_id, entity_type, entity_id)
+     )`,
+  );
+  await ensureAlter(
+    "qbo_account_map table",
+    `CREATE TABLE IF NOT EXISTS public.qbo_account_map (
+       company_id  TEXT NOT NULL,
+       qbo_key     TEXT NOT NULL,
+       account_id  TEXT NOT NULL,
+       PRIMARY KEY (company_id, qbo_key)
+     )`,
+  );
+  await ensureAlter(
+    "qbo_import_batches company index",
+    `CREATE INDEX IF NOT EXISTS qbo_import_batches_company_idx ON public.qbo_import_batches (company_id, created_at DESC)`,
+  );
+  for (const table of ["qbo_import_batches", "qbo_import_items", "qbo_account_map"]) {
+    await ensureAlter(`${table} row level security`, `ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`);
+  }
 }
 
 async function main() {

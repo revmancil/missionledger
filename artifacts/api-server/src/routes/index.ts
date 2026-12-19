@@ -38,6 +38,7 @@ import attachmentsRouter from "./attachments";
 import entitlementsRouter from "./entitlements";
 import w9sRouter from "./w9s";
 import form1099Router from "./form1099";
+import qboImportRouter from "./qbo-import";
 import { authLimiter } from "../lib/rateLimiters";
 
 const router: IRouter = Router();
@@ -97,5 +98,6 @@ router.use("/attachments", attachmentsRouter);
 router.use("/entitlements", entitlementsRouter);
 router.use("/w9s", w9sRouter);
 router.use("/1099s", form1099Router);
+router.use("/qbo-import", qboImportRouter);
 
 export default router;
