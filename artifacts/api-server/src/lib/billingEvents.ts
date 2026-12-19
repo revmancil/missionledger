@@ -74,7 +74,9 @@ async function apply(stripe: Stripe, event: Stripe.Event): Promise<void> {
     }
     case "charge.refunded": {
       if (!customerId) return;
-      const invoiceId = idOf(object.invoice);
+      // Events arrive in the webhook's API version, and newer ones omit the invoice. Ask for the
+      // charge through our own pinned version, which has it.
+      const invoiceId = idOf(((await stripe.charges.retrieve(object.id)) as any).invoice);
       const invoice = invoiceId ? await stripe.invoices.retrieve(invoiceId) : null;
       await recordRefund(customerId, {
         fullyRefunded: object.refunded === true,

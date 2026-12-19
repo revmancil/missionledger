@@ -17,6 +17,7 @@ export function createFakeStripe() {
   let seq = 0;
   const id = (prefix: string) => `${prefix}_${++seq}`;
   const db = {
+    charges: new Map<string, Any>(),
     products: new Map<string, Any>(),
     prices: new Map<string, Any>(),
     coupons: new Map<string, Any>(),
@@ -125,6 +126,9 @@ export function createFakeStripe() {
         return { data: [...db.subscriptions.values()].filter((s) => s.customer === q.customer).map((s) => structuredClone(s)) };
       },
       retrieve: async (key: string) => get(db.subscriptions, key, "subscription"),
+    },
+    charges: {
+      retrieve: async (key: string) => get(db.charges, key, "charge"),
     },
     invoices: {
       list: async (q: Any) => {

@@ -343,8 +343,11 @@ describe("Founding 50", { skip: ADMIN_URL ? false : "set TEST_DATABASE_URL to ru
     const before = await availability();
     const [invoice] = [...h.stripe.db.invoices.values()].filter((i) => i.subscription === o.subscription.id);
     const charge = { id: `ch_${o.companyId}`, customer: o.subscription.customer, invoice: invoice!.id, refunded: true, amount_refunded: 19000 };
-    await h.webhook("charge.refunded", charge);
-    await h.webhook("charge.refunded", charge);
+    h.stripe.db.charges.set(charge.id, charge);
+    // Newer Stripe API versions leave the invoice off the event, so it has to be looked up.
+    const { invoice: _omitted, ...asDelivered } = charge;
+    await h.webhook("charge.refunded", asDelivered);
+    await h.webhook("charge.refunded", asDelivered);
     assert.equal((await member(o.companyId)).status, "REFUNDED");
     assert.equal((await audits(o.companyId)).filter((a) => a === "REFUND").length, 1);
     assert.equal((await availability()).remaining, before.remaining);

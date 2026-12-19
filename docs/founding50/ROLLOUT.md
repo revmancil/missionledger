@@ -32,6 +32,9 @@ This has **not** been done: no Stripe test key was available while this was buil
 merging. You need a test secret key, a scratch database and the API running locally with that
 key.
 
+Until this branch is merged, the script exists only on it: run these from a checkout of
+`feature/founding-50-program`.
+
 ```powershell
 $env:STRIPE_SECRET_KEY = "<your sk_test_ key>"
 pnpm --filter @workspace/api-server stripe:provision
@@ -48,7 +51,9 @@ Then check, with test card `4242 4242 4242 4242`:
    standard price. This depends on Stripe's coupon timing and only a test clock proves it.
 4. Advance an annual founding subscription one year: the renewal must be the standard price.
 5. Open Manage Billing as a founding member: no plan switching offered; card and cancel are.
-6. Pay with `4000 0000 0000 0341` and let a renewal fail: the dashboard shows it past due.
+6. Subscribe with the good card, then change the card to `4000 0000 0000 0341` in Manage
+   Billing and advance the test clock to the renewal: the dashboard shows it past due.
+   (Used at the first checkout, that card just fails the purchase.)
 7. Refund a first payment in Stripe and confirm the membership shows Refunded.
 
 ## Step 2. Before merging
