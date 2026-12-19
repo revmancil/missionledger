@@ -85,8 +85,16 @@ async function getCredentials() {
   throw new Error("Stripe not configured: set STRIPE_LIVE_SECRET_KEY or connect via Replit Stripe integration");
 }
 
+let testClient: Stripe | null = null;
+
+/** Tests only: stands in for Stripe. Does nothing in a production build. */
+export function setStripeClientForTests(client: Stripe | null): void {
+  if (process.env.NODE_ENV !== "production") testClient = client;
+}
+
 // WARNING: Never cache this client — tokens expire.
 export async function getUncachableStripeClient(): Promise<Stripe> {
+  if (testClient) return testClient;
   const { secretKey } = await getCredentials();
   return new Stripe(secretKey, {
     apiVersion: "2025-01-27.acacia" as any,

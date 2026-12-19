@@ -196,6 +196,9 @@ importers:
       '@workspace/db':
         specifier: workspace:*
         version: link:../../lib/db
+      '@workspace/pricing':
+        specifier: workspace:*
+        version: link:../../lib/pricing
       bcryptjs:
         specifier: ^3.0.3
         version: 3.0.3
@@ -384,6 +387,9 @@ importers:
       '@workspace/api-client-react':
         specifier: workspace:*
         version: link:../../lib/api-client-react
+      '@workspace/pricing':
+        specifier: workspace:*
+        version: link:../../lib/pricing
       class-variance-authority:
         specifier: 'catalog:'
         version: 0.7.1
@@ -685,6 +691,8 @@ importers:
       typescript:
         specifier: ^5.7.0
         version: 5.9.3
+
+  lib/pricing: {}
 
   scripts:
     devDependencies:

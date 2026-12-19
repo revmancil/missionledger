@@ -9,6 +9,8 @@ export interface CurrentPlan {
   /** Matches the plan ids returned by /api/stripe/plans. */
   productId: string;
   interval: "month" | "year";
+  /** What this subscription's price is, in cents, before any discount. */
+  unitAmount: number | null;
   /** When the current billing period ends (the next charge, unless it cancels). ISO 8601. */
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
@@ -32,6 +34,7 @@ export function describeSubscription(subscriptions: readonly Stripe.Subscription
     priceId: item.price.id,
     productId: typeof product === "string" ? product : product.id,
     interval,
+    unitAmount: item.price.unit_amount ?? null,
     currentPeriodEnd: typeof periodEnd === "number" ? new Date(periodEnd * 1000).toISOString() : null,
     cancelAtPeriodEnd: sub.cancel_at_period_end === true,
   };

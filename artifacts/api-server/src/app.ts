@@ -4,6 +4,7 @@ import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import router from "./routes";
 import { WebhookHandlers } from "./lib/webhookHandlers";
+import { processBillingWebhook } from "./lib/billingEvents";
 import { apiLimiter, cspReportLimiter } from "./lib/rateLimiters";
 import { globalErrorHandler } from "./lib/errorHandler";
 import { allowedOrigins } from "./lib/origins";
@@ -80,7 +81,15 @@ app.post(
     }
     try {
       const sig = Array.isArray(signature) ? signature[0] : signature;
-      await WebhookHandlers.processWebhook(req.body as Buffer, sig);
+      // Ours first: it verifies the signature itself and does not depend on the table sync.
+      const handled = await processBillingWebhook(req.body as Buffer, sig);
+      try {
+        await WebhookHandlers.processWebhook(req.body as Buffer, sig);
+      } catch (error: any) {
+        // Once we have acted on the event, a failed table mirror must not make Stripe retry it.
+        if (!handled) throw error;
+        console.error("Stripe table sync failed:", error.message);
+      }
       res.status(200).json({ received: true });
     } catch (error: any) {
       console.error("Stripe webhook error:", error.message);

@@ -8,6 +8,11 @@ function firstEnv(...keys: string[]): string | undefined {
   return undefined;
 }
 
+/** The same, where there is no request to fall back on (scheduled jobs and emails). */
+export function getPublicSiteUrl(): string {
+  return firstEnv("FRONTEND_URL", "PUBLIC_SITE_URL") ?? "https://missionledger.fund";
+}
+
 /**
  * Public URL of the SPA (scheme + host + optional path prefix, no trailing slash).
  * Required when the API is on a different host than the app (e.g. Render API + custom
