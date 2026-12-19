@@ -35,6 +35,7 @@ import AccountsPage from "@/pages/accounts";
 import AccountLedgerPage from "@/pages/account-ledger";
 import VendorsPage from "@/pages/vendors";
 import Form1099sPage from "@/pages/form-1099s";
+import QboImportPage from "@/pages/qbo-import";
 import PledgesPage from "@/pages/pledges";
 import BankAccountsPage from "@/pages/bank-accounts";
 import BankRegisterPage from "@/pages/bank-register";
@@ -149,6 +150,7 @@ function Router() {
       <Route path="/accounts"><SubscriptionGatedRoute component={AccountsPage} /></Route>
       <Route path="/vendors"><SubscriptionGatedRoute component={VendorsPage} /></Route>
       <Route path="/1099s"><SubscriptionGatedRoute component={Form1099sPage} /></Route>
+      <Route path="/import/quickbooks"><SubscriptionGatedRoute component={QboImportPage} /></Route>
       <Route path="/pledges"><SubscriptionGatedRoute component={PledgesPage} /></Route>
       <Route path="/bank-accounts"><SubscriptionGatedRoute component={BankAccountsPage} /></Route>
       <Route path="/bank-register"><SubscriptionGatedRoute component={BankRegisterPage} /></Route>
