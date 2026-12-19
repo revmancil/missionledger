@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
+import { getAttribution } from "@/lib/attribution";
 import { Building2 } from "lucide-react";
 
 export default function RegisterPage() {
@@ -22,7 +23,8 @@ export default function RegisterPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await register({ data: formData });
+      // Which campaign or link brought them, if the browser allows us to remember it.
+      await register({ data: { ...formData, attribution: getAttribution() ?? undefined } as typeof formData });
       toast.success("Registration successful!");
     } catch (err: any) {
       toast.error(err.message || "Failed to register");

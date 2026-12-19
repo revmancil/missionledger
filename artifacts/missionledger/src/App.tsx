@@ -24,6 +24,9 @@ function MarketingPage({ component: Page }: { component: React.ComponentType }) 
     </SiteLayout>
   );
 }
+import MarketingFounding50 from "@/marketing/pages/Founding50";
+import MarketingDemo from "@/marketing/pages/Demo";
+import AdminFoundingPage from "@/pages/admin/founding";
 import LoginPage from "@/pages/auth/login";
 import RegisterPage from "@/pages/auth/register";
 import DashboardPage from "@/pages/dashboard";
@@ -136,6 +139,8 @@ function Router() {
       <Route path="/about">{() => <MarketingPage component={MarketingAbout} />}</Route>
       <Route path="/security">{() => <MarketingPage component={MarketingSecurity} />}</Route>
       <Route path="/compare/quickbooks">{() => <MarketingPage component={MarketingCompare} />}</Route>
+      <Route path="/founding50">{() => <MarketingPage component={MarketingFounding50} />}</Route>
+      <Route path="/demo">{() => <MarketingPage component={MarketingDemo} />}</Route>
 
       <Route path="/dashboard"><SubscriptionGatedRoute component={DashboardPage} /></Route>
       <Route path="/funds/:id/ledger"><SubscriptionGatedRoute component={FundLedgerPage} /></Route>
@@ -167,6 +172,7 @@ function Router() {
       <Route path="/admin/login" component={AdminLoginPage} />
       <Route path="/admin/audit-logs" component={AdminAuditLogsPage} />
       <Route path="/admin/global-coa" component={AdminGlobalCoaPage} />
+      <Route path="/admin/founding" component={AdminFoundingPage} />
       <Route path="/admin" component={AdminCommandCenter} />
 
       <Route component={NotFound} />
@@ -177,7 +183,7 @@ function Router() {
 /** Pages that work the same whether or not someone is signed in. */
 const PUBLIC_PATHS = new Set([
   "/", "/login", "/register", "/forgot-password", "/reset-password", "/terms", "/privacy", "/give",
-  "/pricing", "/features", "/about", "/security", "/compare/quickbooks", "/admin/login",
+  "/pricing", "/features", "/about", "/security", "/compare/quickbooks", "/founding50", "/demo", "/admin/login",
 ]);
 
 function SignedInRouter() {

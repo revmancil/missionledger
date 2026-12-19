@@ -154,9 +154,18 @@ router.get("/subscription", requireAuth, async (req, res) => {
     const livePlan = !isComped && company.subscriptionStatus === "ACTIVE"
       ? await loadCurrentPlan(company.stripeCustomerId)
       : null;
+    let planName: string | null = null;
+    if (livePlan) {
+      try {
+        planName = (await (await getUncachableStripeClient()).products.retrieve(livePlan.productId)).name;
+      } catch (err: any) {
+        console.error("Could not load the plan name:", err.message);
+      }
+    }
     // The browser only needs to know which plan to highlight, not Stripe's internal ids.
     const currentPlan = livePlan
       ? {
+          name: planName,
           priceId: livePlan.priceId,
           productId: livePlan.productId,
           interval: livePlan.interval,

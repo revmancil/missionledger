@@ -19,6 +19,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { navigate } from "../nav";
 import { IntervalToggle, PlanPrice, type BillingInterval } from "../PlanPricing";
+import { useFounding } from "../useFounding";
+import { useLocation } from "wouter";
 import {
   Container,
   Section,
@@ -92,7 +94,7 @@ function Hero() {
               <CtaButtons className="mt-9" />
               <p className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
                 <Check className="h-4 w-4 text-accent" />
-                Free trial on every plan. No credit card required.
+                14-day free trial. No credit card required.
               </p>
             </Reveal>
 
@@ -533,12 +535,14 @@ function Testimonials() {
 
 function PricingPreview() {
   const [interval, setInterval] = React.useState<BillingInterval>("month");
+  const founding = useFounding();
+  const [, go] = useLocation();
   return (
     <Section id="pricing" className="bg-card">
       <SectionHeading
         eyebrow="Simple pricing"
         title="Flat pricing, no per-transaction fees"
-        subtitle="Start with the essentials and upgrade as your organization grows. A free trial is included on every plan."
+        subtitle="Start with the essentials and upgrade as your organization grows. Starter, Professional and Enterprise include a 14-day free trial."
       />
       <IntervalToggle value={interval} onChange={setInterval} />
       <div className="grid items-start gap-6 sm:grid-cols-2 xl:grid-cols-4">
@@ -559,7 +563,7 @@ function PricingPreview() {
               )}
               <h3 className="text-lg font-bold text-foreground">{plan.name}</h3>
               <p className="mt-1 text-xs text-muted-foreground">{plan.blurb}</p>
-              <PlanPrice plan={plan} interval={interval} className="mt-4" />
+              <PlanPrice planKey={plan.key} interval={interval} founding={founding.open && !!founding.data?.remaining} className="mt-4" />
               <ul className="mt-6 flex-1 space-y-3">
                 {plan.features.slice(0, 6).map((f) => (
                   <li
@@ -574,7 +578,7 @@ function PricingPreview() {
               <Button
                 variant={plan.popular ? "default" : "outline"}
                 className="mt-7 h-11 w-full"
-                onClick={() => navigate("pricing")}
+                onClick={() => (plan.key ? navigate("pricing") : go("/demo?interest=custom"))}
               >
                 {plan.cta}
               </Button>
@@ -625,6 +629,7 @@ function Faq() {
 /* ──────────────────────────── Final CTA ───────────────────────────── */
 
 function FinalCta() {
+  const [, go] = useLocation();
   return (
     <section id="signup" className="relative scroll-mt-24 overflow-hidden">
       <div className="absolute inset-0 -z-10 bg-primary" />
@@ -647,7 +652,7 @@ function FinalCta() {
             <Button
               size="lg"
               className="h-12 gap-2 bg-primary-foreground px-8 text-base text-primary hover:bg-primary-foreground/90"
-              onClick={() => navigate("home")}
+              onClick={() => go("/register")}
             >
               Start free trial
               <ArrowRight className="h-4 w-4" />
@@ -656,7 +661,7 @@ function FinalCta() {
               size="lg"
               variant="outline"
               className="h-12 border-white/30 bg-transparent px-8 text-base text-white hover:bg-white/10 hover:text-white"
-              onClick={() => navigate("pricing")}
+              onClick={() => go("/demo")}
             >
               Book a demo
             </Button>
