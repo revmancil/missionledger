@@ -74,6 +74,7 @@ export default function PrivacyPage() {
 
           <h2>7. Cookies</h2>
           <p>MissionLedger uses a secure, HTTP-only session cookie to keep you logged in. We do not use third-party tracking cookies or advertising cookies.</p>
+          <p>To understand which of our own pages and campaigns bring organizations to us, we keep a random identifier and the campaign tags or referring page of your visit in your browser's local storage, and record them with visits to our public website and with a new registration. This information is not shared with advertisers or analytics companies and never includes accounting or donor data. We don't record it if your browser sends a Do Not Track or Global Privacy Control signal.</p>
 
           <h2>8. Children's Privacy</h2>
           <p>The Service is not directed to individuals under the age of 18. We do not knowingly collect personal information from minors.</p>

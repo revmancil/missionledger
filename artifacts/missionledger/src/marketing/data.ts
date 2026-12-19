@@ -19,6 +19,7 @@ import {
   Church,
   type LucideIcon,
 } from "lucide-react";
+import { CUSTOM_PLAN, PLANS as PRICES, PLAN_KEYS, type PlanKey } from "@workspace/pricing";
 
 export type RouteId =
   | "home"
@@ -131,7 +132,7 @@ export const FEATURES: Feature[] = [
   {
     icon: Users,
     title: "Donor & giver CRM",
-    body: "Donation records, pledges, recurring gifts, and giving history live next to the ledger entries they create — no separate spreadsheet to reconcile.",
+    body: "Donation records, pledges, and giving history live next to the ledger entries they create — no separate spreadsheet to reconcile.",
     group: "Giving",
   },
   {
@@ -167,80 +168,45 @@ export const FEATURE_GROUPS: Feature["group"][] = [
 ];
 
 export interface Plan {
+  /** Null for Custom, which is sold by conversation. */
+  key: PlanKey | null;
   name: string;
-  /** Must match the active prices in Stripe, which are what customers are charged. */
-  monthly: number;
-  annual: number;
   blurb: string;
   popular?: boolean;
   features: string[];
   cta: string;
 }
 
+// Names, features and prices come from the shared price list, so they can't drift from checkout.
 export const PLANS: Plan[] = [
-  {
-    name: "Starter",
-    monthly: 24.99,
-    annual: 240,
-    blurb: "For small organizations getting off spreadsheets.",
-    features: [
-      "1 bank account",
-      "Up to 500 transactions / month",
-      "Fund accounting & standard reports",
-      "Donor & giver records",
-      "Giving statements",
-      "Opening balances wizard",
-      "Email support",
-    ],
+  ...PLAN_KEYS.map((key) => ({
+    key,
+    name: PRICES[key].name,
+    blurb: PRICES[key].blurb,
+    popular: PRICES[key].popular,
+    features: PRICES[key].features,
     cta: "Start free trial",
-  },
-  {
-    name: "Professional",
-    monthly: 49.99,
-    annual: 480,
-    blurb: "For growing nonprofits and churches with real fund activity.",
-    popular: true,
-    features: [
-      "5 bank accounts",
-      "Unlimited transactions",
-      "Advanced reports & analytics",
-      "Bank reconciliation",
-      "Period close tool",
-      "990 reporting tool",
-      "Pledges & campaigns",
-      "Multi-user access",
-      "Priority support",
-    ],
-    cta: "Start free trial",
-  },
-  {
-    name: "Enterprise",
-    monthly: 99.99,
-    annual: 960,
-    blurb: "For associations and multi-entity organizations.",
-    features: [
-      "Unlimited bank accounts & users",
-      "Custom & scheduled reports",
-      "Multi-org management",
-      "API access",
-      "Dedicated onboarding",
-      "Dedicated support",
-    ],
-    cta: "Start free trial",
-  },
-  {
-    name: "Custom",
-    monthly: 149,
-    annual: 1440,
-    blurb: "For organizations that need MissionLedger shaped around how they work.",
-    features: [
-      "Everything in Enterprise",
-      "Features tailored to your organization",
-      "Guided setup for your workflows",
-      "Dedicated support",
-    ],
-    cta: "Start free trial",
-  },
+  })),
+  { key: null, name: CUSTOM_PLAN.name, blurb: CUSTOM_PLAN.blurb, features: CUSTOM_PLAN.features, cta: "Contact sales" },
+];
+
+/** Plan-by-plan comparison. Columns follow PLANS. */
+export const PLAN_MATRIX: { label: string; values: (string | boolean)[] }[] = [
+  { label: "Bank accounts", values: ["1", "5", "Unlimited", "Unlimited"] },
+  { label: "Transactions / month", values: ["500", "Unlimited", "Unlimited", "Unlimited"] },
+  { label: "Team users", values: ["2", "10", "Unlimited", "Unlimited"] },
+  { label: "Fund accounting", values: [true, true, true, true] },
+  { label: "Donor & giver records", values: [true, true, true, true] },
+  { label: "Giving statements", values: [true, true, true, true] },
+  { label: "Bank reconciliation", values: [false, true, true, true] },
+  { label: "Period close tool", values: [false, true, true, true] },
+  { label: "990 reporting tool", values: [false, true, true, true] },
+  { label: "Pledges & campaigns", values: [false, true, true, true] },
+  { label: "Custom reports", values: [false, false, true, true] },
+  { label: "Multi-organization access", values: [false, false, true, true] },
+  { label: "W-9 storage & 1099 list", values: [false, false, true, true] },
+  { label: "Tailored features", values: [false, false, false, true] },
+  { label: "Support", values: ["Email", "Priority", "Dedicated", "Dedicated"] },
 ];
 
 export interface CompareRow {
@@ -325,7 +291,7 @@ export const FAQS: FaqItem[] = [
   },
   {
     q: "Does it handle donor giving and pledges?",
-    a: "Yes. Donor records, recurring gifts, multi-year pledges, giving history, and year-end contribution statements all live alongside the accounting entries they generate.",
+    a: "Yes. Donor records, multi-year pledges, giving history, and year-end contribution statements all live alongside the accounting entries they generate.",
   },
   {
     q: "What about Form 990 preparation?",

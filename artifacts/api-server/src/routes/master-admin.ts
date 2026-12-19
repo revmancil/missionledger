@@ -1,4 +1,5 @@
 import { Router } from "express";
+import foundingAdminRouter from "./founding-admin";
 import { db, users, companies, bankAccounts, auditLogs } from "@workspace/db";
 import { pool } from "@workspace/db";
 import { eq, count, and, desc, gte, lte, like, or } from "drizzle-orm";
@@ -16,6 +17,7 @@ import {
 
 const router = Router();
 router.use(requireAuth, requirePlatformAdmin);
+router.use("/founding", foundingAdminRouter);
 
 // ── GET /master-admin/stats ────────────────────────────────────────────────────
 router.get("/stats", async (_req, res) => {

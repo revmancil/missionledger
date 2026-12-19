@@ -6,16 +6,20 @@ import { Badge } from "@/components/ui/badge";
 import { CheckCircle2, CreditCard, Zap, Building2, Star, AlertCircle, Gift, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
+import { Link } from "wouter";
+import { CUSTOM_PLAN, FOUNDING, introDisclosure, isPlanKey, type PlanKey } from "@workspace/pricing";
 
 interface Price {
   id: string;
   unit_amount: number;
+  founding_amount: number;
   currency: string;
   recurring: { interval: string } | null;
 }
 
 interface Plan {
   id: string;
+  key: PlanKey;
   name: string;
   description: string;
   metadata: Record<string, string>;
@@ -23,6 +27,9 @@ interface Plan {
 }
 
 interface CurrentPlan {
+  name: string | null;
+  /** What this subscription is actually billed, which can differ from today's list price. */
+  unitAmount: number | null;
   priceId: string;
   /** Same as the plan id in the plan list. */
   productId: string;
@@ -31,7 +38,23 @@ interface CurrentPlan {
   cancelAtPeriodEnd: boolean;
 }
 
+interface FoundingMembership {
+  memberNumber: number;
+  status: "ACTIVE" | "PAST_DUE" | "CANCELLED" | "REFUNDED" | "COMPLETED";
+  plan: PlanKey;
+  interval: "month" | "year";
+  discountActive: boolean;
+  discountEndsAt: string | null;
+  standardPriceCents: number;
+  foundingPriceCents: number;
+  nextRenewalAt: string | null;
+  nextAmountCents: number | null;
+  totalSavingsCents: number;
+}
+
 interface SubscriptionInfo {
+  founding?: FoundingMembership | null;
+  foundingOffer?: { open: boolean; eligible: boolean; remaining: number | null; reason: string | null } | null;
   subscriptionStatus: string;
   stripeSubscriptionId: string | null;
   stripeCustomerId: string | null;
@@ -64,6 +87,60 @@ function formatAmount(amount: number, currency: string, minimumFractionDigits = 
   }).format(amount / 100);
 }
 
+const longDate = (value: string | null) =>
+  value ? new Date(value).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : null;
+
+/** What a founding member pays now and what comes next. */
+function FoundingDetails({ founding }: { founding: FoundingMembership }) {
+  const per = founding.interval === "year" ? "/yr" : "/mo";
+  const money = (cents: number) => formatAmount(cents, "usd", 2);
+  const rows: [string, string][] = [
+    ["Plan", `${founding.plan.charAt(0).toUpperCase()}${founding.plan.slice(1)}, billed ${founding.interval === "year" ? "annually" : "monthly"}`],
+    ["Standard price", `${money(founding.standardPriceCents)}${per}`],
+    ["Founding discount", founding.discountActive
+      ? `${money(founding.standardPriceCents - founding.foundingPriceCents)} off (you pay ${money(founding.foundingPriceCents)}${per})`
+      : "Ended"],
+    ["Next charge", founding.nextAmountCents === null ? "Nothing scheduled or not available" : money(founding.nextAmountCents)],
+    ["Founding price ends", longDate(founding.discountEndsAt) ?? "—"],
+    ["Next renewal", longDate(founding.nextRenewalAt) ?? "Not renewing"],
+    ["Standard renewal price", `${money(founding.standardPriceCents)}${per}`],
+    ["Total saved so far", money(founding.totalSavingsCents)],
+  ];
+  return (
+    <Card className="mb-8 border-primary/30">
+      <CardHeader>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle className="text-lg">Founding membership</CardTitle>
+          <Badge className="gap-1 text-sm">
+            <Star className="h-3.5 w-3.5" /> Founding Member #{founding.memberNumber}
+          </Badge>
+        </div>
+        {founding.status === "PAST_DUE" && (
+          <CardDescription className="text-red-700">Your last payment didn't go through. Please update your card in Manage Billing.</CardDescription>
+        )}
+        {founding.status === "CANCELLED" && (
+          <CardDescription>This membership was cancelled. The founding discount doesn't restart if you subscribe again.</CardDescription>
+        )}
+      </CardHeader>
+      <CardContent>
+        <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
+          {rows.map(([label, value]) => (
+            <div key={label} className="flex justify-between gap-4 border-b border-border/60 pb-2 text-sm">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="text-right font-medium">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        {founding.discountActive && (
+          <p className="mt-4 text-sm text-muted-foreground">
+            Want a different plan or billing interval during your first year? Use the Help button so we can keep your founding terms.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function authHeaders(): Record<string, string> {
   const token = localStorage.getItem("ml_token");
   return token ? { Authorization: `Bearer ${token}` } : {};
@@ -79,6 +156,15 @@ export default function BillingPage() {
   const [openingPortal, setOpeningPortal] = useState(false);
   const [stripeConfigured, setStripeConfigured] = useState(true);
   const [billingInterval, setBillingInterval] = useState<"month" | "year">("month");
+
+  const loadSubscription = () =>
+    fetch("/api/stripe/subscription", { credentials: "include", headers: authHeaders() })
+      .then((r) => r.json())
+      .then((info) => {
+        setSubscriptionInfo(info);
+        // Show prices the way they're billed, so the choice in front of them is a change.
+        if (info?.currentPlan?.interval) setBillingInterval(info.currentPlan.interval);
+      });
 
   useEffect(() => {
     fetch("/api/stripe/plans", { credentials: "include", headers: authHeaders() })
@@ -99,34 +185,53 @@ export default function BillingPage() {
       .catch(() => setStripeConfigured(false))
       .finally(() => setLoadingPlans(false));
 
-    fetch("/api/stripe/subscription", { credentials: "include", headers: authHeaders() })
-      .then((r) => r.json())
-      .then((info) => {
-        setSubscriptionInfo(info);
-        // Show prices the way they're billed, so the choice in front of them is a change.
-        if (info?.currentPlan?.interval) setBillingInterval(info.currentPlan.interval);
-        const params = new URLSearchParams(window.location.search);
-        if (params.get("success") === "1") {
-          window.history.replaceState({}, "", window.location.pathname);
-          toast.success("Subscription activated! Welcome aboard.");
-          fetch("/api/stripe/notify-subscribed", { method: "POST", credentials: "include", headers: authHeaders() }).catch(() => {});
-        }
-      })
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get("session_id");
+    const paid = params.get("success") === "1";
+    const cancelled = params.get("cancelled") === "1";
+    if (paid || cancelled) window.history.replaceState({}, "", window.location.pathname);
+
+    const post = (path: string, body: unknown) =>
+      fetch(path, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify(body),
+      }).then((r) => (r.ok ? r.json() : null));
+
+    // Settle the payment page we just came back from before reading the subscription.
+    const settled =
+      paid && sessionId
+        ? post("/api/stripe/checkout/confirm", { sessionId }).then((result) => {
+            if (result?.paid) toast.success("Subscription activated! Welcome aboard.");
+            else toast.info("We're still confirming your payment. This page will update shortly.");
+          })
+        : cancelled
+          ? post("/api/stripe/checkout/cancel", {})
+          : Promise.resolve();
+
+    settled
+      .catch(() => {})
+      .then(loadSubscription)
       .catch(() => {})
       .finally(() => setLoadingSubscription(false));
   }, []);
 
-  const handleCheckout = async (priceId: string) => {
-    setCheckingOut(priceId);
+  const handleCheckout = async (plan: PlanKey, founding: boolean) => {
+    setCheckingOut(plan);
     try {
       const res = await fetch("/api/stripe/checkout", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({ priceId }),
+        body: JSON.stringify({ plan, interval: billingInterval, founding }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to start checkout");
+      if (!res.ok) {
+        // The offer changed under them: show what is true now before they try again.
+        if (json.code === "FOUNDING_UNAVAILABLE") loadSubscription().catch(() => {});
+        throw new Error(json.error || "Failed to start checkout");
+      }
       window.location.href = json.url;
     } catch (err: any) {
       toast.error(err.message || "Failed to start checkout");
@@ -135,14 +240,14 @@ export default function BillingPage() {
     }
   };
 
-  const handleChangePlan = async (priceId: string) => {
-    setCheckingOut(priceId);
+  const handleChangePlan = async (plan: PlanKey) => {
+    setCheckingOut(plan);
     try {
       const res = await fetch("/api/stripe/change-plan", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({ priceId }),
+        body: JSON.stringify({ plan, interval: billingInterval }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Failed to open plan changes");
@@ -176,20 +281,16 @@ export default function BillingPage() {
   const currentStatus = isComped ? "COMPED" : (subscriptionInfo?.subscriptionStatus || "TRIAL");
   const hasActiveSubscription = currentStatus === "ACTIVE";
   const currentPlan = hasActiveSubscription ? (subscriptionInfo?.currentPlan ?? null) : null;
-  const currentPlanName = currentPlan ? plans.find((p) => p.id === currentPlan.productId)?.name : undefined;
+  const currentPlanName = currentPlan
+    ? currentPlan.name ?? plans.find((p) => p.id === currentPlan.productId)?.name
+    : undefined;
+  const founding = subscriptionInfo?.founding ?? null;
+  const offer = subscriptionInfo?.foundingOffer ?? null;
+  const offerFounding = !hasActiveSubscription && !!offer?.open && offer.eligible;
+  const lockedByFounding = !!founding?.discountActive;
   const periodEnd = currentPlan?.currentPeriodEnd
     ? new Date(currentPlan.currentPeriodEnd).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
     : null;
-
-  const maxSavingsPct = plans.reduce((max, plan) => {
-    const monthly = plan.prices.find(p => p.recurring?.interval === "month");
-    const yearly  = plan.prices.find(p => p.recurring?.interval === "year");
-    if (monthly && yearly) {
-      const pct = Math.round((1 - yearly.unit_amount / (monthly.unit_amount * 12)) * 100);
-      return Math.max(max, pct);
-    }
-    return max;
-  }, 0);
 
   return (
     <AppLayout title="Billing & Subscription">
@@ -237,14 +338,18 @@ export default function BillingPage() {
                   </p>
                 </div>
               </div>
-            ) : hasActiveSubscription ? (
+            ) : hasActiveSubscription || founding?.status === "PAST_DUE" ? (
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <CreditCard className="w-5 h-5 text-muted-foreground" />
                   <div>
                     <p className="text-sm font-medium">
                       {currentPlanName && currentPlan
-                        ? `${currentPlanName} plan, billed ${currentPlan.interval === "year" ? "annually" : "monthly"}`
+                        ? `${currentPlanName} plan, billed ${currentPlan.interval === "year" ? "annually" : "monthly"}${
+                            currentPlan.unitAmount != null && !lockedByFounding
+                              ? ` at ${formatAmount(currentPlan.unitAmount, "usd", 2)} per ${currentPlan.interval}`
+                              : ""
+                          }`
                         : "Subscription active"}
                     </p>
                     {currentPlan && periodEnd && (
@@ -283,6 +388,23 @@ export default function BillingPage() {
         </Card>
       </div>
 
+      {founding && <FoundingDetails founding={founding} />}
+
+      {offerFounding && (
+        <div className="mb-6 rounded-lg border border-primary/30 bg-primary/5 p-4 text-sm">
+          <p className="font-semibold">You qualify for {FOUNDING.name} pricing.</p>
+          <p className="mt-1 text-muted-foreground">
+            {offer?.remaining ? `${offer.remaining} of ${FOUNDING.capacity} places left. ` : ""}
+            Your place is confirmed when your first payment succeeds.
+          </p>
+        </div>
+      )}
+      {!hasActiveSubscription && offer?.open && !offer.eligible && offer.reason && (
+        <p className="mb-6 rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+          {offer.reason} Standard pricing is shown below.
+        </p>
+      )}
+
       {/* Plans */}
       {!isComped && (
         <div>
@@ -310,11 +432,9 @@ export default function BillingPage() {
                 }`}
               >
                 Annual
-                {maxSavingsPct > 0 && (
-                  <span className="bg-emerald-100 text-emerald-700 text-xs font-semibold px-1.5 py-0.5 rounded-full">
-                    Save up to {maxSavingsPct}%
-                  </span>
-                )}
+                <span className="bg-emerald-100 text-emerald-700 text-xs font-semibold px-1.5 py-0.5 rounded-full">
+                  2 months free
+                </span>
               </button>
             </div>
           </div>
@@ -339,26 +459,25 @@ export default function BillingPage() {
               </CardContent>
             </Card>
           ) : (
-            <div className={`grid grid-cols-1 md:grid-cols-2 gap-6 ${plans.length >= 4 ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}>
+            <div className={`grid grid-cols-1 md:grid-cols-2 gap-6 $xl:grid-cols-4`}>
               {plans.map((plan) => {
                 const monthlyPrice = plan.prices.find(p => p.recurring?.interval === "month");
                 const yearlyPrice  = plan.prices.find(p => p.recurring?.interval === "year");
                 const activePrice  = billingInterval === "year" ? (yearlyPrice || monthlyPrice) : (monthlyPrice || yearlyPrice);
                 const isPopular    = plan.metadata?.featured === "true" || plan.name === "Professional";
                 const isYourPlan   = !!currentPlan && currentPlan.productId === plan.id;
-                const isCurrentPrice = !!currentPlan && !!activePrice && currentPlan.priceId === activePrice.id;
+                // Same plan and interval, even at an older price: nothing to switch to.
+                const isCurrentPrice = isYourPlan && currentPlan?.interval === billingInterval;
+                const showFounding = offerFounding && isPlanKey(plan.key);
+                const shownAmount = !activePrice ? 0
+                  : isCurrentPrice && lockedByFounding && founding ? founding.foundingPriceCents
+                  : isCurrentPrice && currentPlan?.unitAmount != null ? currentPlan.unitAmount
+                  : showFounding ? activePrice.founding_amount
+                  : activePrice.unit_amount;
 
                 const features: string[] = plan.metadata?.features
                   ? plan.metadata.features.split("|")
                   : [];
-
-                const annualSavingsPct = (monthlyPrice && yearlyPrice)
-                  ? Math.round((1 - yearlyPrice.unit_amount / (monthlyPrice.unit_amount * 12)) * 100)
-                  : 0;
-
-                const perMonthEquivalent = (yearlyPrice && billingInterval === "year")
-                  ? yearlyPrice.unit_amount / 12
-                  : null;
 
                 return (
                   <Card
@@ -396,30 +515,19 @@ export default function BillingPage() {
                       {/* Pricing display */}
                       {activePrice && (
                         <div>
-                          {billingInterval === "year" && perMonthEquivalent ? (
-                            <>
-                              <div className="flex items-baseline gap-1">
-                                <span className="text-3xl font-bold">
-                                  {formatAmount(Math.round(perMonthEquivalent), activePrice.currency)}
-                                </span>
-                                <span className="text-muted-foreground text-sm">/mo</span>
-                              </div>
-                              <p className="text-xs text-muted-foreground mt-0.5">
-                                Billed {formatAmount(activePrice.unit_amount, activePrice.currency)} annually
-                              </p>
-                              {annualSavingsPct > 0 && (
-                                <span className="inline-flex mt-1.5 items-center gap-1 bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-medium px-2 py-0.5 rounded-full">
-                                  Save {annualSavingsPct}% vs monthly
-                                </span>
-                              )}
-                            </>
-                          ) : (
-                            <div className="flex items-baseline gap-1">
-                              <span className="text-3xl font-bold">
+                          <div className="flex flex-wrap items-baseline gap-x-2">
+                            <span className="text-3xl font-bold">{formatAmount(shownAmount, activePrice.currency)}</span>
+                            <span className="text-muted-foreground text-sm">{billingInterval === "year" ? "/yr" : "/mo"}</span>
+                            {showFounding && (
+                              <s className="text-base text-muted-foreground">
+                                <span className="sr-only">standard price </span>
                                 {formatAmount(activePrice.unit_amount, activePrice.currency)}
-                              </span>
-                              <span className="text-muted-foreground text-sm">/mo</span>
-                            </div>
+                              </s>
+                            )}
+                          </div>
+                          {isCurrentPrice && <p className="text-xs text-muted-foreground mt-0.5">What you pay today</p>}
+                          {showFounding && (
+                            <p className="text-xs text-muted-foreground mt-1">{introDisclosure(plan.key, billingInterval)}</p>
                           )}
                         </div>
                       )}
@@ -442,13 +550,17 @@ export default function BillingPage() {
                           <Button
                             className="w-full"
                             variant={isPopular ? "default" : "outline"}
-                            disabled={!!checkingOut || isCurrentPrice}
-                            onClick={() => (hasActiveSubscription ? handleChangePlan(activePrice.id) : handleCheckout(activePrice.id))}
+                            disabled={!!checkingOut || isCurrentPrice || lockedByFounding}
+                            onClick={() => (hasActiveSubscription ? handleChangePlan(plan.key) : handleCheckout(plan.key, showFounding))}
                           >
-                            {checkingOut === activePrice.id
+                            {checkingOut === plan.key
                               ? "Redirecting…"
                               : isCurrentPrice
                               ? "Current plan"
+                              : lockedByFounding
+                              ? "Contact support to change"
+                              : showFounding
+                              ? "Claim founding price"
                               : hasActiveSubscription && isYourPlan
                               ? `Switch to ${billingInterval === "year" ? "annual" : "monthly"} billing`
                               : hasActiveSubscription && currentPlan
@@ -465,6 +577,32 @@ export default function BillingPage() {
                   </Card>
                 );
               })}
+
+              <Card className="flex flex-col shadow-sm">
+                <CardHeader>
+                  <div className="flex items-center gap-2 mb-1">
+                    <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
+                      {PLAN_ICONS.Custom}
+                    </div>
+                    <CardTitle className="text-base">{CUSTOM_PLAN.name}</CardTitle>
+                  </div>
+                  <CardDescription className="text-xs">{CUSTOM_PLAN.blurb}</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4 flex flex-col flex-1">
+                  <p className="text-2xl font-bold">Let's talk</p>
+                  <ul className="space-y-2 flex-1">
+                    {CUSTOM_PLAN.features.map((feat) => (
+                      <li key={feat} className="flex items-start gap-2 text-sm">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                        <span>{feat}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <Link href="/demo?interest=custom">
+                    <Button variant="outline" className="w-full">Contact sales</Button>
+                  </Link>
+                </CardContent>
+              </Card>
             </div>
           )}
         </div>

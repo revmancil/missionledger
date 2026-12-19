@@ -1,7 +1,9 @@
 import app from "./app";
 import { seedPlatformAdmin } from "./seeds/platform-admin";
 import { protectStoredTaxIds } from "./lib/taxId";
-import { runMigrations, getStripeSync, getUncachableStripeClient, isUsingOwnStripeKey } from "./lib/stripeClient";
+import { runMigrations, getStripeSync, isUsingOwnStripeKey } from "./lib/stripeClient";
+import { ensureFoundingSchema } from "./lib/foundingSchema";
+import { startBillingJobs } from "./lib/billingJobs";
 import { pool } from "@workspace/db";
 
 const rawPort = process.env["PORT"];
@@ -128,92 +130,8 @@ async function patchStripeEnums() {
   }
 }
 
-const STRIPE_PLANS = [
-  {
-    name: "Starter",
-    description: "Perfect for small nonprofits and churches just getting started.",
-    metadata: { features: "1 bank account|Up to 500 transactions/month|Standard financial reports|Email support|Plaid bank sync", order: "1" },
-    monthlyAmount: 2499,
-    yearlyAmount: 24000,
-  },
-  {
-    name: "Professional",
-    description: "Full-featured accounting for growing nonprofits.",
-    metadata: { features: "5 bank accounts|Unlimited transactions|Advanced reports & analytics|Priority support|Plaid bank sync|Multi-user access|Period close wizard", order: "2", featured: "true" },
-    monthlyAmount: 4999,
-    yearlyAmount: 48000,
-  },
-  {
-    name: "Enterprise",
-    description: "Unlimited scale for large organizations and networks.",
-    metadata: { features: "Unlimited bank accounts|Unlimited transactions|Custom reports|Dedicated support|Plaid bank sync|Unlimited users|Multi-org management|API access", order: "3" },
-    monthlyAmount: 9999,
-    yearlyAmount: 96000,
-  },
-  {
-    name: "Custom",
-    description: "MissionLedger shaped around how your organization works.",
-    metadata: { features: "Everything in Enterprise|Features tailored to your organization|Guided setup for your workflows|Dedicated support", order: "4" },
-    monthlyAmount: 14900,
-    yearlyAmount: 144000,
-  },
-];
-
-async function seedStripeProductsIfNeeded() {
-  try {
-    const stripe = await getUncachableStripeClient();
-    const existingProducts = await stripe.products.list({ active: true, limit: 100 });
-    const existingByName = new Map(existingProducts.data.map(p => [p.name, p]));
-
-    for (const plan of STRIPE_PLANS) {
-      let product = existingByName.get(plan.name);
-
-      // Create missing product
-      if (!product) {
-        product = await stripe.products.create({
-          name: plan.name,
-          description: plan.description,
-          metadata: plan.metadata as Record<string, string>,
-        });
-        console.log(`[Stripe seed] Created product: ${plan.name} (${product.id})`);
-      }
-
-      // Fetch active prices for this product
-      const activePrices = await stripe.prices.list({ product: product.id, active: true });
-      const monthlyPrice = activePrices.data.find(p => p.recurring?.interval === "month");
-      const yearlyPrice  = activePrices.data.find(p => p.recurring?.interval === "year");
-
-      // Fix monthly price if missing or wrong amount
-      if (!monthlyPrice || monthlyPrice.unit_amount !== plan.monthlyAmount) {
-        if (monthlyPrice) {
-          await stripe.prices.update(monthlyPrice.id, { active: false });
-          console.log(`[Stripe seed] Archived old monthly price for ${plan.name} ($${monthlyPrice.unit_amount! / 100})`);
-        }
-        const newMonthly = await stripe.prices.create({
-          product: product.id, unit_amount: plan.monthlyAmount,
-          currency: "usd", recurring: { interval: "month" },
-        });
-        console.log(`[Stripe seed] Created monthly price for ${plan.name}: $${plan.monthlyAmount / 100} (${newMonthly.id})`);
-      }
-
-      // Fix yearly price if missing or wrong amount
-      if (!yearlyPrice || yearlyPrice.unit_amount !== plan.yearlyAmount) {
-        if (yearlyPrice) {
-          await stripe.prices.update(yearlyPrice.id, { active: false });
-          console.log(`[Stripe seed] Archived old yearly price for ${plan.name}`);
-        }
-        const newYearly = await stripe.prices.create({
-          product: product.id, unit_amount: plan.yearlyAmount,
-          currency: "usd", recurring: { interval: "year" },
-        });
-        console.log(`[Stripe seed] Created yearly price for ${plan.name}: $${plan.yearlyAmount / 100} (${newYearly.id})`);
-      }
-    }
-    console.log("[Stripe seed] Plans verified/updated");
-  } catch (err: any) {
-    console.error("Stripe plan seed error:", err.message);
-  }
-}
+// Prices are never created or changed at startup. To provision them, run by hand:
+//   pnpm --filter @workspace/api-server stripe:provision
 
 async function initStripe() {
   const hasConnector = !!process.env.REPLIT_CONNECTORS_HOSTNAME;
@@ -254,10 +172,7 @@ async function initStripe() {
     }
 
     stripeSync.syncBackfill()
-      .then(async () => {
-        console.log("Stripe data synced");
-        await seedStripeProductsIfNeeded();
-      })
+      .then(() => console.log("Stripe data synced"))
       .catch((err: any) => console.error("Stripe sync error:", err.message));
   } catch (err: any) {
     console.error("Stripe initialization failed:", err.message);
@@ -1505,6 +1420,14 @@ async function ensureSchema() {
   for (const table of ["qbo_import_batches", "qbo_import_items", "qbo_account_map"]) {
     await ensureAlter(`${table} row level security`, `ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`);
   }
+
+  // Founding 50, email outbox and attribution tables. Not fatal: if this fails the books
+  // still open, and the features that need these tables report errors.
+  try {
+    await ensureFoundingSchema();
+  } catch (err) {
+    console.error("FOUNDING SCHEMA FAILED - billing for the Founding 50 program will not work:", err);
+  }
 }
 
 async function main() {
@@ -1521,6 +1444,7 @@ async function main() {
   });
 
   void initStripe();
+  startBillingJobs();
 }
 
 main().catch((err) => {

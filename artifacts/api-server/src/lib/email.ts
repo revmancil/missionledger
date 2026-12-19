@@ -37,6 +37,9 @@ async function send(opts: { to: string; subject: string; html: string }): Promis
   if (id) console.log(`[EMAIL] Sent id=${id} to=${opts.to}`);
 }
 
+/** Used by the email outbox (lib/notifications.ts). */
+export const sendEmail = (to: string, subject: string, html: string): Promise<void> => send({ to, subject, html });
+
 function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
@@ -78,54 +81,6 @@ export async function sendTeamMemberWelcomeEmail(opts: {
         </p>
         <p style="color: #999; font-size: 13px; margin: 28px 0 0; line-height: 1.5;">
           If you were not expecting this, you can ignore this email or contact your organization administrator.
-        </p>
-      </div>
-    `,
-  });
-}
-
-export async function sendWelcomeEmail(toEmail: string, orgName: string, trialDays = 14): Promise<void> {
-  await send({
-    to: toEmail,
-    subject: `Welcome to MissionLedger — your 14-day trial is active`,
-    html: `
-      <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; padding: 32px 24px; color: #1a1a2e;">
-        <div style="margin-bottom: 28px;">
-          <span style="font-size: 20px; font-weight: 700; color: #1b3a6b;">MissionLedger</span>
-        </div>
-        <h2 style="font-size: 22px; font-weight: 600; margin: 0 0 12px;">Welcome, ${orgName}! 🎉</h2>
-        <p style="color: #555; line-height: 1.6; margin: 0 0 16px;">
-          Your organization's account is ready. You have a <strong>${trialDays}-day free trial</strong> to explore everything MissionLedger has to offer — Bank Register, Fund Accounting, Journal Entries, Reports, and more.
-        </p>
-        <p style="color: #555; line-height: 1.6; margin: 0 0 24px;">
-          When you're ready to continue after your trial, head to <strong>Billing</strong> in your sidebar to choose a plan.
-        </p>
-        <p style="color: #999; font-size: 13px; margin: 28px 0 0; line-height: 1.5;">
-          Questions? Reply to this email — we're happy to help.
-        </p>
-      </div>
-    `,
-  });
-}
-
-export async function sendSubscriptionConfirmedEmail(toEmail: string, orgName: string): Promise<void> {
-  await send({
-    to: toEmail,
-    subject: "Your MissionLedger subscription is confirmed",
-    html: `
-      <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; padding: 32px 24px; color: #1a1a2e;">
-        <div style="margin-bottom: 28px;">
-          <span style="font-size: 20px; font-weight: 700; color: #1b3a6b;">MissionLedger</span>
-        </div>
-        <h2 style="font-size: 22px; font-weight: 600; margin: 0 0 12px;">Subscription confirmed ✓</h2>
-        <p style="color: #555; line-height: 1.6; margin: 0 0 16px;">
-          Thank you, <strong>${orgName}</strong>! Your MissionLedger subscription is now active. Full access to all features has been unlocked.
-        </p>
-        <p style="color: #555; line-height: 1.6; margin: 0 0 24px;">
-          You can manage your subscription, update payment methods, or download invoices anytime from the <strong>Billing</strong> section in your dashboard.
-        </p>
-        <p style="color: #999; font-size: 13px; margin: 28px 0 0; line-height: 1.5;">
-          Questions? Reply to this email — we're happy to help.
         </p>
       </div>
     `,

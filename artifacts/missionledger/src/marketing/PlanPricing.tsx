@@ -1,14 +1,7 @@
+import { FOUNDING, formatUsd, type BillingInterval, type PlanKey, PLANS as PRICES } from "@workspace/pricing";
 import { cn } from "@/lib/utils";
-import type { Plan } from "./data";
 
-export type BillingInterval = "month" | "year";
-
-const money = (amount: number) =>
-  new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
-  }).format(amount);
+export type { BillingInterval };
 
 export function IntervalToggle({
   value,
@@ -40,7 +33,7 @@ export function IntervalToggle({
             {o.label}
             {o.id === "year" && (
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
-                Save about 20%
+                2 months free
               </span>
             )}
           </button>
@@ -50,24 +43,50 @@ export function IntervalToggle({
   );
 }
 
+/** A plan's price. With founding set, the standard price is shown beside the introductory one. */
 export function PlanPrice({
-  plan,
+  planKey,
   interval,
+  founding = false,
   className,
 }: {
-  plan: Plan;
+  planKey: PlanKey | null;
   interval: BillingInterval;
+  founding?: boolean;
   className?: string;
 }) {
-  const perMonth = interval === "year" ? plan.annual / 12 : plan.monthly;
+  if (!planKey) {
+    return (
+      <div className={className}>
+        <p className="text-3xl font-extrabold tracking-tight text-foreground">Let's talk</p>
+        <p className="mt-1 text-xs text-muted-foreground">Priced for your organization</p>
+      </div>
+    );
+  }
+  const plan = PRICES[planKey];
+  const per = interval === "year" ? "/yr" : "/mo";
+  const standard = plan.standard[interval];
+  const price = founding ? plan.founding[interval] : standard;
   return (
     <div className={className}>
-      <p className="text-4xl font-extrabold tracking-tight text-foreground">
-        {money(perMonth)}
-        <span className="text-base font-normal text-muted-foreground">/mo</span>
+      <p className="flex flex-wrap items-baseline gap-x-2 text-4xl font-extrabold tracking-tight text-foreground">
+        {formatUsd(price)}
+        <span className="text-base font-normal text-muted-foreground">{per}</span>
+        {founding && (
+          <s className="text-lg font-medium text-muted-foreground">
+            <span className="sr-only">standard price </span>
+            {formatUsd(standard)}
+          </s>
+        )}
       </p>
-      <p className="mt-1 h-5 text-xs text-muted-foreground">
-        {interval === "year" ? `Billed ${money(plan.annual)} a year` : "Billed monthly"}
+      <p className="mt-1 min-h-5 text-xs text-muted-foreground">
+        {founding
+          ? interval === "year"
+            ? `Founding price for year one, then ${formatUsd(standard)}/yr`
+            : `Founding price for ${FOUNDING.introMonths} months, then ${formatUsd(standard)}/mo`
+          : interval === "year"
+            ? `${formatUsd(standard)} billed once a year`
+            : "Billed monthly"}
       </p>
     </div>
   );

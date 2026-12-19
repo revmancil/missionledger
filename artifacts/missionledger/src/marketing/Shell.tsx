@@ -4,12 +4,16 @@
  */
 import * as React from "react";
 import { Menu, X, ArrowRight, ArrowUp, Check } from "lucide-react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
+import { trackVisit } from "@/lib/attribution";
+import { FoundingBanner } from "./FoundingBanner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { NAV, type RouteId } from "./data";
 import { Brand, Container, SmoothLink } from "./ui";
 import { pathFor, useActiveRoute, useScrollReveal } from "./nav";
+import { useFounding } from "./useFounding";
+import { FOUNDING } from "@workspace/pricing";
 
 /* ─────────────────────────────── Header ─────────────────────────────── */
 
@@ -45,6 +49,7 @@ export function Header() {
   const active = useActiveRoute();
   const [open, setOpen] = React.useState(false);
   const [scrolled, setScrolled] = React.useState(false);
+  const { open: foundingOpen } = useFounding();
 
   React.useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
@@ -75,6 +80,11 @@ export function Header() {
                 active={active === item.id}
               />
             ))}
+            {foundingOpen && (
+              <Link href={FOUNDING.path} className="text-sm font-semibold text-primary hover:underline">
+                Founding 50
+              </Link>
+            )}
           </nav>
 
           <div className="hidden items-center gap-3 md:flex">
@@ -127,6 +137,11 @@ export function Header() {
                 <ArrowRight className="h-4 w-4 opacity-40" />
               </SmoothLink>
             ))}
+            {foundingOpen && (
+              <Link href={FOUNDING.path} className="rounded-lg px-2 py-3 text-base font-semibold text-primary">
+                Founding 50
+              </Link>
+            )}
             <div className="mt-3 flex flex-col gap-2 pb-2">
               <Link href="/login">
                 <Button variant="outline" className="h-11 w-full">
@@ -266,17 +281,30 @@ export function BackToTop() {
 
 /* ─────────────────────────────── Layout ─────────────────────────────── */
 
+const VISIT_PAGES: Record<string, string> = {
+  "/": "home",
+  "/pricing": "pricing",
+  "/features": "features",
+  "/about": "about",
+  "/security": "security",
+  "/compare/quickbooks": "compare",
+  [FOUNDING.path]: "founding50",
+};
+
 export function SiteLayout({ children }: { children: React.ReactNode }) {
-  const active = useActiveRoute();
-  useScrollReveal([active]);
+  const [location] = useLocation();
+  useScrollReveal([location]);
 
   React.useEffect(() => {
     // Land at the top when switching between marketing pages.
     window.scrollTo({ top: 0, behavior: "auto" });
-  }, [active]);
+    const page = VISIT_PAGES[location];
+    if (page) trackVisit(page);
+  }, [location]);
 
   return (
     <div className="ml-marketing flex min-h-screen flex-col">
+      {location !== FOUNDING.path && <FoundingBanner />}
       <Header />
       <main className="flex-1">{children}</main>
       <Footer />

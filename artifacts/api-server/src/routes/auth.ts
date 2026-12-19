@@ -2,7 +2,10 @@ import { Router } from "express";
 import { db, users, companies, organizationUsers } from "@workspace/db";
 import { eq, and, inArray } from "drizzle-orm";
 import { logAudit } from "../lib/audit";
-import { sendWelcomeEmail, sendUserIdRecoveryEmail } from "../lib/email";
+import { sendUserIdRecoveryEmail } from "../lib/email";
+import { queueEmail, deliverSoon } from "../lib/notifications";
+import { saveOrgAttribution } from "../lib/attribution";
+import { availability } from "../lib/founding";
 import {
   requireAuth,
   requirePlatformAdmin,
@@ -386,9 +389,15 @@ router.post("/register", async (req, res) => {
       isPlatformAdmin: false,
     };
 
-    sendWelcomeEmail(user.email, company.name).catch((err) =>
-      console.error("Welcome email failed:", err.message)
-    );
+    // Neither of these may stop a registration that has already been created.
+    try {
+      await saveOrgAttribution(company.id, req.body?.attribution);
+      const foundingOpen = (await availability()).status === "ACTIVE";
+      await queueEmail({ key: `trial-welcome:${company.id}`, companyId: company.id, kind: "TRIAL_WELCOME", data: { foundingOpen } });
+      deliverSoon();
+    } catch (err) {
+      console.error("Registration follow-up failed:", (err as Error).message);
+    }
 
     setCookieAndRespond(res, authUser, 201);
   } catch (error) {

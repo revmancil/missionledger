@@ -14,7 +14,9 @@ import {
   Pill,
   CtaButtons,
 } from "../ui";
-import { PLANS, FAQS } from "../data";
+import { PLANS, PLAN_MATRIX, FAQS } from "../data";
+import { useLocation } from "wouter";
+import { useFounding } from "../useFounding";
 import { IntervalToggle, PlanPrice, type BillingInterval } from "../PlanPricing";
 import {
   Accordion,
@@ -23,25 +25,7 @@ import {
   AccordionContent,
 } from "@/components/ui/accordion";
 
-const MATRIX: { label: string; values: (string | boolean)[] }[] = [
-  { label: "Bank accounts", values: ["1", "5", "Unlimited", "Unlimited"] },
-  { label: "Transactions / month", values: ["500", "Unlimited", "Unlimited", "Unlimited"] },
-  { label: "Team users", values: ["2", "10", "Unlimited", "Unlimited"] },
-  { label: "Fund accounting", values: [true, true, true, true] },
-  { label: "Donor & giver records", values: [true, true, true, true] },
-  { label: "Giving statements", values: [true, true, true, true] },
-  { label: "Bank reconciliation", values: [false, true, true, true] },
-  { label: "Period close tool", values: [false, true, true, true] },
-  { label: "990 reporting tool", values: [false, true, true, true] },
-  { label: "Pledges & campaigns", values: [false, true, true, true] },
-  { label: "Custom & scheduled reports", values: [false, false, true, true] },
-  { label: "Multi-org management", values: [false, false, true, true] },
-  { label: "API access", values: [false, false, true, true] },
-  { label: "Tailored features", values: [false, false, false, true] },
-  { label: "Support", values: ["Email", "Priority", "Dedicated", "Dedicated"] },
-];
-
-function Cell({ value }: { value: string | boolean }) {
+export function Cell({ value }: { value: string | boolean }) {
   if (typeof value === "boolean") {
     return value ? (
       <Check className="mx-auto h-5 w-5 text-accent" />
@@ -54,6 +38,8 @@ function Cell({ value }: { value: string | boolean }) {
 
 export default function Pricing() {
   const [interval, setInterval] = React.useState<BillingInterval>("month");
+  const founding = useFounding();
+  const [, go] = useLocation();
   return (
     <>
       {/* Hero */}
@@ -64,7 +50,7 @@ export default function Pricing() {
             <Reveal>
               <Pill className="border-primary/20 bg-primary/10 text-primary">
                 <Sparkles className="mr-1.5 h-3.5 w-3.5" />
-                Free trial on every plan
+                14-day free trial
               </Pill>
             </Reveal>
             <Reveal delay={60}>
@@ -79,6 +65,11 @@ export default function Pricing() {
                 when your organization grows into it.
               </p>
             </Reveal>
+            {founding.ended && (
+              <p className="mt-4 text-sm font-medium text-muted-foreground" role="status">
+                The Founding 50 Program has closed. Standard pricing is shown below.
+              </p>
+            )}
           </div>
         </Container>
       </section>
@@ -104,11 +95,11 @@ export default function Pricing() {
                 )}
                 <h3 className="text-xl font-bold text-foreground">{plan.name}</h3>
                 <p className="mt-1 text-sm text-muted-foreground">{plan.blurb}</p>
-                <PlanPrice plan={plan} interval={interval} className="mt-5" />
+                <PlanPrice planKey={plan.key} interval={interval} founding={founding.open && !!founding.data?.remaining} className="mt-5" />
                 <Button
                   variant={plan.popular ? "default" : "outline"}
                   className="mt-6 h-11 w-full"
-                  onClick={() => navigate("home", "signup")}
+                  onClick={() => go(plan.key ? "/register" : "/demo?interest=custom")}
                 >
                   {plan.cta}
                 </Button>
@@ -128,7 +119,7 @@ export default function Pricing() {
           ))}
         </div>
         <p className="mt-8 text-center text-sm text-muted-foreground">
-          All plans include a free trial. No credit card required to start.
+          Starter, Professional and Enterprise include a 14-day free trial. No credit card required to start.
         </p>
       </Section>
 
@@ -160,7 +151,7 @@ export default function Pricing() {
                 </tr>
               </thead>
               <tbody>
-                {MATRIX.map((row, ri) => (
+                {PLAN_MATRIX.map((row, ri) => (
                   <tr
                     key={row.label}
                     className={cn(
@@ -198,7 +189,7 @@ export default function Pricing() {
             },
             {
               title: "Switch plans anytime",
-              body: "Upgrade or downgrade from the billing page. Your data and history stay exactly where they are.",
+              body: "Upgrade or downgrade from the billing page. During a founding member's first year our team handles the change. Your data stays where it is.",
             },
           ].map((c, i) => (
             <Reveal key={c.title} delay={i * 70}>

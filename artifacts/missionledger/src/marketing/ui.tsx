@@ -276,7 +276,7 @@ export function CtaButtons({
           Start free trial
         </Button>
       </Link>
-      <Link href="/pricing">
+      <Link href="/demo">
         <Button
           size="lg"
           variant="outline"
