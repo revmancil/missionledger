@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { Pager, usePaged } from "@/components/Pager";
 import { format, parseISO } from "date-fns";
 import {
   CheckCircle2, Circle, Lock, Unlock, RefreshCw, ChevronLeft,
@@ -647,6 +648,8 @@ function WorkspaceScreen({
 
   const credits = sortAndFilter(allCredits, creditSearch, creditSort.field, creditSort.dir);
   const debits  = sortAndFilter(allDebits,  debitSearch,  debitSort.field,  debitSort.dir);
+  const creditPage = usePaged(credits, 100, `${creditSearch}|${creditSort.field}|${creditSort.dir}`);
+  const debitPage  = usePaged(debits,  100, `${debitSearch}|${debitSort.field}|${debitSort.dir}`);
 
   // Live math — always use full (unfiltered) sets for totals
   const clearedCredits = allCredits.filter((i) => i.cleared).reduce((s, i) => s + (i.transaction?.amount ?? 0), 0);
@@ -785,12 +788,13 @@ function WorkspaceScreen({
                     {creditSearch ? "No deposits match your filter" : "No deposits in this period"}
                   </td></tr>
                 ) : (
-                  credits.map((item) => (
+                  creditPage.visible.map((item) => (
                     <TxRow key={item.id} item={item} onToggle={() => !locked && onToggle(item)} locked={locked} />
                   ))
                 )}
               </tbody>
             </table>
+            <Pager paged={creditPage} />
           </div>
 
           {/* ── DEBITS column ────────────────────── */}
@@ -834,12 +838,13 @@ function WorkspaceScreen({
                     {debitSearch ? "No payments match your filter" : "No payments in this period"}
                   </td></tr>
                 ) : (
-                  debits.map((item) => (
+                  debitPage.visible.map((item) => (
                     <TxRow key={item.id} item={item} onToggle={() => !locked && onToggle(item)} locked={locked} />
                   ))
                 )}
               </tbody>
             </table>
+            <Pager paged={debitPage} />
           </div>
         </div>
 

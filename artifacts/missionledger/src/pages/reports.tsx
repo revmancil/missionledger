@@ -1,4 +1,5 @@
 import { csvRow } from "@/lib/csv";
+import { Pager, usePaged } from "@/components/Pager";
 import { useState, useEffect, useCallback } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useAuth } from "@/hooks/use-auth";
@@ -242,6 +243,23 @@ export default function ReportsPage() {
   const { data: prep990Data, isLoading: prep990Loading } = useFetch<PreparerData>(
     tab === "prep990" ? apiUrl(`/api/reports/990-preparer?${prep990Params}`) : null
   );
+
+  // Years of history is thousands of lines, so the line-by-line tabs show one page at a time.
+  // Totals, balances and the downloads still cover everything.
+  const pageKey = JSON.stringify([applied, fundFilter, appliedSearch]);
+  // General Ledger pages run across accounts; an account with no activity still takes a place.
+  const glRows = (glByAccount?.accounts ?? []).flatMap((acct) =>
+    acct.entries.length === 0 ? [{ acct, index: -1 }] : acct.entries.map((_, index) => ({ acct, index })),
+  );
+  const glPage = usePaged(glRows, 200, pageKey);
+  const glSections: { acct: GlAccount; from: number; entries: GlAccount["entries"] }[] = [];
+  for (const { acct, index } of glPage.visible) {
+    let section = glSections[glSections.length - 1];
+    if (section?.acct !== acct) glSections.push((section = { acct, from: Math.max(index, 0), entries: [] }));
+    if (index >= 0) section.entries.push(acct.entries[index]);
+  }
+  const journalPage = usePaged(journalData?.groups ?? [], 100, pageKey);
+  const registerPage = usePaged(registerData?.transactions ?? [], 200, pageKey);
 
   const handleApply = () => {
     setApplied({ startDate, endDate });
@@ -1251,7 +1269,9 @@ export default function ReportsPage() {
           ) : (glByAccount?.accounts ?? []).length === 0 ? (
             <Card><CardContent className="py-12 text-center text-muted-foreground">No GL activity for this period.</CardContent></Card>
           ) : (
-            (glByAccount?.accounts ?? []).map(acct => (
+            <>
+            <Pager paged={glPage} />
+            {glSections.map(({ acct, from, entries }) => (
               <Card key={acct.accountId} className="overflow-hidden">
                 {/* Account header */}
                 <div className="flex items-center justify-between px-4 py-3 bg-muted/40 border-b border-border">
@@ -1278,7 +1298,8 @@ export default function ReportsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/40">
-                      {/* Beginning balance row */}
+                      {/* Beginning balance row, on the page where the account starts */}
+                      {from === 0 && (
                       <tr className="bg-blue-50/50 text-muted-foreground italic">
                         <td className="px-3 py-1.5 text-xs">—</td>
                         <td className="px-3 py-1.5 text-xs font-medium">Beginning Balance</td>
@@ -1289,11 +1310,12 @@ export default function ReportsPage() {
                           {formatCurrency(Math.abs(acct.beginBalance))}{acct.beginBalance < 0 ? " Cr" : ""}
                         </td>
                       </tr>
+                      )}
                       {acct.entries.length === 0 ? (
                         <tr>
                           <td colSpan={6} className="px-3 py-3 text-center text-xs text-muted-foreground">No activity this period.</td>
                         </tr>
-                      ) : acct.entries.map(e => (
+                      ) : entries.map(e => (
                         <tr key={e.id} className="hover:bg-muted/20 transition-colors">
                           <td className="px-3 py-1.5 text-xs text-muted-foreground whitespace-nowrap">{formatDate(e.date)}</td>
                           <td className="px-3 py-1.5 text-xs max-w-[220px] truncate">{e.description || SOURCE_LABELS[e.sourceType] || "—"}</td>
@@ -1324,7 +1346,9 @@ export default function ReportsPage() {
                   </table>
                 </div>
               </Card>
-            ))
+            ))}
+            <Pager paged={glPage} />
+            </>
           )}
         </div>
       )}
@@ -1341,7 +1365,8 @@ export default function ReportsPage() {
           ) : (
             <>
               <p className="text-xs text-muted-foreground mb-2">{journalData?.totalGroups ?? 0} entries</p>
-              {(journalData?.groups ?? []).map(grp => (
+              <Pager paged={journalPage} />
+              {journalPage.visible.map(grp => (
                 <Card key={grp.groupKey} className="overflow-hidden">
                   {/* Entry header */}
                   <div className="flex flex-wrap items-center gap-3 px-4 py-2.5 bg-muted/30 border-b border-border">
@@ -1402,6 +1427,7 @@ export default function ReportsPage() {
                   </div>
                 </Card>
               ))}
+              <Pager paged={journalPage} />
             </>
           )}
         </div>
@@ -1440,7 +1466,7 @@ export default function ReportsPage() {
                         No transactions found. Adjust filters and click Apply.
                       </td>
                     </tr>
-                  ) : (registerData?.transactions ?? []).map(txn => (
+                  ) : registerPage.visible.map(txn => (
                     <tr key={txn.groupKey} className="hover:bg-muted/30 transition-colors">
                       <td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">{formatDate(txn.date)}</td>
                       <td className="px-3 py-2">
@@ -1470,6 +1496,7 @@ export default function ReportsPage() {
                   </tfoot>
                 )}
               </table>
+              <Pager paged={registerPage} />
             </div>
           )}
         </Card>

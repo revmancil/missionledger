@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Pager, usePaged } from "@/components/Pager";
 import { useParams, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -50,6 +51,8 @@ export default function AccountLedger() {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [id]);
+
+  const paged = usePaged<any>(data?.entries ?? [], 200, id ?? "");
 
   if (loading) {
     return (
@@ -110,6 +113,8 @@ export default function AccountLedger() {
         {entries.length === 0 ? (
           <p className="text-muted-foreground">No transactions posted to this account yet.</p>
         ) : (
+          <>
+          <Pager paged={paged} />
           <Table>
             <TableHeader>
               <TableRow>
@@ -123,7 +128,7 @@ export default function AccountLedger() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {entries.map((e) => (
+              {paged.visible.map((e) => (
                 <TableRow key={e.id}>
                   <TableCell className="text-sm">{formatDate(e.date)}</TableCell>
                   <TableCell className="text-sm">{e.description ?? "—"}</TableCell>
@@ -150,6 +155,8 @@ export default function AccountLedger() {
               ))}
             </TableBody>
           </Table>
+          <Pager paged={paged} />
+          </>
         )}
       </div>
     </AppLayout>

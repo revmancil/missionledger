@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Pager, usePaged } from "@/components/Pager";
 import { useParams, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -57,6 +58,8 @@ export default function FundLedger() {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [id]);
+
+  const paged = usePaged<any>(data?.entries ?? [], 200, id ?? "");
 
   if (loading) {
     return (
@@ -134,6 +137,7 @@ export default function FundLedger() {
           </div>
         ) : (
           <div className="rounded-xl border border-border overflow-hidden">
+            <Pager paged={paged} />
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/30 hover:bg-muted/30">
@@ -147,7 +151,7 @@ export default function FundLedger() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {entries.map((e) => (
+                {paged.visible.map((e) => (
                   <TableRow key={e.id}>
                     <TableCell className="text-sm">{e.date ? formatDate(e.date) : "—"}</TableCell>
                     <TableCell className="text-sm">
@@ -184,6 +188,7 @@ export default function FundLedger() {
                 ))}
               </TableBody>
             </Table>
+            <Pager paged={paged} />
           </div>
         )}
       </div>

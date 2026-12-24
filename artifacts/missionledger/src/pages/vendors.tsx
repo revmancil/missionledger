@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Pager, usePaged } from "@/components/Pager";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useVendors, useCreateVendor, useUpdateVendor, useDeleteVendor } from "@/hooks/use-vendors";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -76,6 +77,8 @@ export default function VendorsPage() {
     setOpen(false);
     setEditing(null);
   };
+
+  const paged = usePaged(filtered, 200, search);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -173,7 +176,7 @@ export default function VendorsPage() {
                   <p className="text-muted-foreground">No vendors found. Add your first vendor to get started.</p>
                 </TableCell>
               </TableRow>
-            ) : filtered.map((vendor: any) => (
+            ) : paged.visible.map((vendor: any) => (
               <TableRow
                 key={vendor.id}
                 className="cursor-pointer"
@@ -234,6 +237,7 @@ export default function VendorsPage() {
           </TableBody>
         </Table>
         </div>
+        <Pager paged={paged} />
       </div>
 
       <Dialog open={Boolean(viewing)} onOpenChange={(next) => { if (!next) setViewingId(null); }}>
