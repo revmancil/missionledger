@@ -3,7 +3,7 @@ import {
   db, reconciliations, reconciliationItems,
   bankTransactions, bankAccounts, transactions,
 } from "@workspace/db";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, inArray } from "drizzle-orm";
 import { requireAuth, requireAdmin } from "../lib/auth";
 import { foreignIdError } from "../lib/ownership";
 import { parseYmdToUtcNoon, isOnOrBeforeUtcYmd } from "../lib/safeIso";
@@ -254,11 +254,11 @@ router.post("/:id/complete", requireAuth, requireAdmin, async (req, res) => {
         error: `Cannot reconcile: difference of $${Math.abs(difference).toFixed(2)} must be $0.00`,
       });
 
-    // Lock cleared transactions
-    for (const txId of txIds) {
+    // Lock cleared transactions, in one statement: imported history is thousands of lines.
+    if (txIds.length) {
       await db.update(transactions)
         .set({ status: "RECONCILED", updatedAt: new Date() })
-        .where(eq(transactions.id, txId));
+        .where(and(inArray(transactions.id, txIds), eq(transactions.companyId, companyId)));
     }
 
     const [finished] = await db.update(reconciliations)
@@ -289,10 +289,10 @@ router.post("/:id/reopen", requireAuth, requireAdmin, async (req, res) => {
     const clearedTxIds = items.filter((i) => i.cleared && i.transactionId).map((i) => i.transactionId as string);
 
     // Unlock those transactions back to CLEARED
-    for (const txId of clearedTxIds) {
+    if (clearedTxIds.length) {
       await db.update(transactions)
         .set({ status: "CLEARED", updatedAt: new Date() })
-        .where(and(eq(transactions.id, txId), eq(transactions.companyId, companyId)));
+        .where(and(inArray(transactions.id, clearedTxIds), eq(transactions.companyId, companyId)));
     }
 
     // Revert reconciliation to IN_PROGRESS

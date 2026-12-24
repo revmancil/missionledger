@@ -410,6 +410,10 @@ router.post("/commit", async (req, res) => {
        VALUES ($1, $2, $3, $4, $5, 0, $5, 0, 'COMPLETED', $6, NOW())`,
       [reconciliationId, companyId, bank.id, `${history.to} 12:00:00`, (history.closing / 100).toFixed(2), user.email ?? user.id],
     );
+    // The reconciliation screen adds up its lines, so it needs every one of them, marked cleared.
+    // The opening balance is one of those lines, which is why the record's own opening balance is 0.
+    await insertRows(client, "reconciliation_items", ["id", "reconciliation_id", "transaction_id", "cleared"],
+      register.map((row) => [crypto.randomUUID(), reconciliationId, row[0], true]));
 
     await insertRows(client, "qbo_import_items", ["batch_id", "company_id", "entity_type", "entity_id"], items);
     const summary = {
