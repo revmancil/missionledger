@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { useGetVendors, useCreateVendor, useDeleteVendor } from "@workspace/api-client-react";
+import { useVendors, useCreateVendor, useUpdateVendor, useDeleteVendor } from "@/hooks/use-vendors";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Plus, Trash2, Search, Building2 } from "lucide-react";
+import { Plus, Trash2, Pencil, Search, Building2 } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { formatDate } from "@/lib/utils";
@@ -49,11 +49,15 @@ function TaxIdCell({ vendor, canView }: { vendor: any; canView: boolean }) {
 }
 
 export default function VendorsPage() {
-  const { data: vendors = [], isLoading } = useGetVendors();
+  const { data: vendors = [], isLoading } = useVendors();
   const createVendor = useCreateVendor();
+  const updateVendor = useUpdateVendor();
   const deleteVendor = useDeleteVendor();
   const { financeAccess, enterprise } = useEntitlements();
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<any | null>(null);
+  const [viewingId, setViewingId] = useState<string | null>(null);
+  const saving = createVendor.isPending || updateVendor.isPending;
   const [search, setSearch] = useState("");
   const [w9VendorId, setW9VendorId] = useState<string | null>(null);
   const w9Status = useW9Status(financeAccess);
@@ -61,30 +65,39 @@ export default function VendorsPage() {
   // Enterprise organizations see the column; so does anyone who already has W-9s stored.
   const showW9s = financeAccess && w9Status.isSuccess && (enterprise || w9ByVendor.size > 0);
   const columns = showW9s ? 7 : 6;
+  const viewing = (vendors as any[]).find((v) => v.id === viewingId) ?? null;
 
   const filtered = (vendors as any[]).filter((v) =>
     v.name.toLowerCase().includes(search.toLowerCase()) ||
     (v.email && v.email.toLowerCase().includes(search.toLowerCase()))
   );
 
+  const closeForm = () => {
+    setOpen(false);
+    setEditing(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
+    const data = {
+      name: fd.get("name") as string,
+      email: (fd.get("email") as string) || undefined,
+      phone: (fd.get("phone") as string) || undefined,
+      address: (fd.get("address") as string) || undefined,
+      // Left blank, the tax ID on file is kept.
+      taxId: (fd.get("taxId") as string) || undefined,
+    };
     try {
-      await createVendor.mutateAsync({
-        data: {
-          name: fd.get("name") as string,
-          email: (fd.get("email") as string) || undefined,
-          phone: (fd.get("phone") as string) || undefined,
-          address: (fd.get("address") as string) || undefined,
-          taxId: (fd.get("taxId") as string) || undefined,
-        },
-      });
-      toast.success("Vendor added successfully");
-      setOpen(false);
-      (e.target as HTMLFormElement).reset();
+      if (editing) {
+        await updateVendor.mutateAsync({ id: editing.id, data: { ...data, isActive: editing.isActive } });
+      } else {
+        await createVendor.mutateAsync({ data });
+      }
+      toast.success(editing ? "Vendor updated" : "Vendor added successfully");
+      closeForm();
     } catch (err: any) {
-      toast.error(err.message || "Failed to create vendor");
+      toast.error(err?.data?.error || err.message || "Could not save the vendor");
     }
   };
 
@@ -95,40 +108,40 @@ export default function VendorsPage() {
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input placeholder="Search vendors..." className="pl-9 bg-card" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : closeForm())}>
           <DialogTrigger asChild>
             <Button className="shadow-md shadow-primary/20"><Plus className="w-4 h-4 mr-2" /> Add Vendor</Button>
           </DialogTrigger>
           <DialogContent className="sm:max-w-[480px]">
-            <DialogHeader><DialogTitle>Add New Vendor</DialogTitle></DialogHeader>
-            <form onSubmit={handleSubmit} className="space-y-4 pt-4">
+            <DialogHeader><DialogTitle>{editing ? "Edit Vendor" : "Add New Vendor"}</DialogTitle></DialogHeader>
+            <form key={editing?.id ?? "new"} onSubmit={handleSubmit} className="space-y-4 pt-4">
               <div className="space-y-1">
                 <label className="text-sm font-medium">Vendor Name</label>
-                <Input name="name" required />
+                <Input name="name" required defaultValue={editing?.name ?? ""} />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label className="text-sm font-medium">Email</label>
-                  <Input name="email" type="email" />
+                  <Input name="email" type="email" defaultValue={editing?.email ?? ""} />
                 </div>
                 <div className="space-y-1">
                   <label className="text-sm font-medium">Phone</label>
-                  <Input name="phone" />
+                  <Input name="phone" defaultValue={editing?.phone ?? ""} />
                 </div>
               </div>
               <div className="space-y-1">
                 <label className="text-sm font-medium">Address</label>
-                <Input name="address" />
+                <Input name="address" placeholder="Street, city, state ZIP" defaultValue={editing?.address ?? ""} />
               </div>
               {financeAccess && (
                 <div className="space-y-1">
                   <label className="text-sm font-medium">Tax ID / EIN</label>
-                  <Input name="taxId" autoComplete="off" />
+                  <Input name="taxId" autoComplete="off" placeholder={editing?.hasTaxId ? "Leave blank to keep the one on file" : undefined} />
                 </div>
               )}
               <div className="flex justify-end pt-2">
-                <Button type="submit" disabled={createVendor.isPending}>
-                  {createVendor.isPending ? "Saving..." : "Add Vendor"}
+                <Button type="submit" disabled={saving}>
+                  {saving ? "Saving..." : editing ? "Save Changes" : "Add Vendor"}
                 </Button>
               </div>
             </form>
@@ -161,8 +174,19 @@ export default function VendorsPage() {
                 </TableCell>
               </TableRow>
             ) : filtered.map((vendor: any) => (
-              <TableRow key={vendor.id}>
-                <TableCell className="font-medium">{vendor.name}</TableCell>
+              <TableRow
+                key={vendor.id}
+                className="cursor-pointer"
+                onClick={(e) => {
+                  // Buttons in the row keep doing their own job.
+                  if (!(e.target as HTMLElement).closest("button")) setViewingId(vendor.id);
+                }}
+              >
+                <TableCell className="font-medium">
+                  <button type="button" className="text-left hover:underline underline-offset-2" onClick={() => setViewingId(vendor.id)}>
+                    {vendor.name}
+                  </button>
+                </TableCell>
                 <TableCell className="text-muted-foreground">{vendor.email || "—"}</TableCell>
                 <TableCell className="text-muted-foreground">{vendor.phone || "—"}</TableCell>
                 <TableCell className="text-muted-foreground"><TaxIdCell vendor={vendor} canView={financeAccess} /></TableCell>
@@ -195,7 +219,7 @@ export default function VendorsPage() {
                   </span>
                 </TableCell>
                 <TableCell>
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:bg-destructive/10"
+                  <Button variant="ghost" size="icon" aria-label={`Delete ${vendor.name}`} className="h-8 w-8 text-destructive hover:bg-destructive/10"
                     onClick={() => {
                       if (!confirm("Delete this vendor?")) return;
                       deleteVendor.mutate({ id: vendor.id }, {
@@ -211,6 +235,51 @@ export default function VendorsPage() {
         </Table>
         </div>
       </div>
+
+      <Dialog open={Boolean(viewing)} onOpenChange={(next) => { if (!next) setViewingId(null); }}>
+        <DialogContent className="sm:max-w-[480px]">
+          {viewing && (
+            <>
+              <DialogHeader><DialogTitle>{viewing.name}</DialogTitle></DialogHeader>
+              <dl className="grid grid-cols-[7rem_1fr] gap-x-4 gap-y-3 pt-4 text-sm break-words">
+                <dt className="text-muted-foreground">Address</dt>
+                <dd>{viewing.address || "Not on file"}</dd>
+                <dt className="text-muted-foreground">Phone</dt>
+                <dd>{viewing.phone || "Not on file"}</dd>
+                <dt className="text-muted-foreground">Email</dt>
+                <dd>{viewing.email || "Not on file"}</dd>
+                <dt className="text-muted-foreground">Tax ID / EIN</dt>
+                <dd>{viewing.hasTaxId ? <TaxIdCell key={viewing.id} vendor={viewing} canView={financeAccess} /> : "Not on file"}</dd>
+                {showW9s && (
+                  <>
+                    <dt className="text-muted-foreground">W-9</dt>
+                    <dd>
+                      {w9ByVendor.has(viewing.id) || enterprise ? (
+                        <button
+                          type="button"
+                          className="text-primary underline underline-offset-2"
+                          onClick={() => { setViewingId(null); setW9VendorId(viewing.id); }}
+                        >
+                          {w9ByVendor.has(viewing.id) ? "On file (view)" : "Add W-9"}
+                        </button>
+                      ) : "Not on file"}
+                    </dd>
+                  </>
+                )}
+                <dt className="text-muted-foreground">Status</dt>
+                <dd>{viewing.isActive ? "Active" : "Inactive"}</dd>
+                <dt className="text-muted-foreground">Added</dt>
+                <dd>{formatDate(viewing.createdAt)}</dd>
+              </dl>
+              <div className="flex justify-end pt-4">
+                <Button onClick={() => { setViewingId(null); setEditing(viewing); setOpen(true); }}>
+                  <Pencil className="w-4 h-4 mr-2" /> Edit
+                </Button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <W9Dialog
         key={w9VendorId ?? "closed"}
