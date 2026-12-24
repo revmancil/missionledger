@@ -34,9 +34,7 @@ const MATRIX: { label: string; values: (string | boolean)[] }[] = [
   { label: "Period close tool", values: [false, true, true, true] },
   { label: "990 reporting tool", values: [false, true, true, true] },
   { label: "Pledges & campaigns", values: [false, true, true, true] },
-  { label: "Custom & scheduled reports", values: [false, false, true, true] },
   { label: "Multi-org management", values: [false, false, true, true] },
-  { label: "API access", values: [false, false, true, true] },
   { label: "Tailored features", values: [false, false, false, true] },
   { label: "Support", values: ["Email", "Priority", "Dedicated", "Dedicated"] },
 ];

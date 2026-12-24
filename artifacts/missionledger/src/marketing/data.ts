@@ -131,7 +131,7 @@ export const FEATURES: Feature[] = [
   {
     icon: Users,
     title: "Donor & giver CRM",
-    body: "Donation records, pledges, recurring gifts, and giving history live next to the ledger entries they create — no separate spreadsheet to reconcile.",
+    body: "Donation records, pledges, and giving history live next to the ledger entries they create — no separate spreadsheet to reconcile.",
     group: "Giving",
   },
   {
@@ -220,9 +220,7 @@ export const PLANS: Plan[] = [
     blurb: "For associations and multi-entity organizations.",
     features: [
       "Unlimited bank accounts & users",
-      "Custom & scheduled reports",
       "Multi-org management",
-      "API access",
       "Dedicated onboarding",
       "Dedicated support",
     ],
@@ -325,7 +323,7 @@ export const FAQS: FaqItem[] = [
   },
   {
     q: "Does it handle donor giving and pledges?",
-    a: "Yes. Donor records, recurring gifts, multi-year pledges, giving history, and year-end contribution statements all live alongside the accounting entries they generate.",
+    a: "Yes. Donor records, multi-year pledges, giving history, and year-end contribution statements all live alongside the accounting entries they generate.",
   },
   {
     q: "What about Form 990 preparation?",

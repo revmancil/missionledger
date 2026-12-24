@@ -50,7 +50,7 @@ const DEEP_DIVES = [
   },
   {
     title: "Giving and the general ledger, finally aligned",
-    body: "When a gift arrives, MissionLedger records it in the ledger and the donor record simultaneously. Track pledges, recurring gifts, and giving history without ever leaving the financial system.",
+    body: "When a gift arrives, MissionLedger records it in the ledger and the donor record simultaneously. Track pledges and giving history without ever leaving the financial system.",
     points: [
       "Donor & giver directory with profiles",
       "Pledges and multi-year campaigns",

@@ -146,7 +146,7 @@ const STRIPE_PLANS = [
   {
     name: "Enterprise",
     description: "Unlimited scale for large organizations and networks.",
-    metadata: { features: "Unlimited bank accounts|Unlimited transactions|Custom reports|Dedicated support|Plaid bank sync|Unlimited users|Multi-org management|API access", order: "3" },
+    metadata: { features: "Unlimited bank accounts|Unlimited transactions|Dedicated support|Plaid bank sync|Unlimited users|Multi-org management", order: "3" },
     monthlyAmount: 9999,
     yearlyAmount: 96000,
   },
