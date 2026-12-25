@@ -1,4 +1,4 @@
-import { pgTable, text, numeric, timestamp, pgEnum, boolean } from "drizzle-orm/pg-core";
+import { pgTable, text, numeric, timestamp, pgEnum, boolean, date } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -19,6 +19,10 @@ export const transactions = pgTable("transactions", {
   isSplit: boolean("is_split").notNull().default(false),
   memo: text("memo"),
   checkNumber: text("check_number"),
+  /** When the check was written, if known from imported records. `date` is when it cleared. */
+  checkWrittenDate: date("check_written_date"),
+  /** "CARD" or "TRANSFER" on rows imported from bank statements; neither is a 1099 payment. */
+  importLineKind: text("import_line_kind"),
   referenceNumber: text("reference_number"),
   fundId: text("fund_id"),
   journalEntryId: text("journal_entry_id"),

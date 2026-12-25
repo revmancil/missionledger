@@ -61,6 +61,8 @@ export interface PaymentInput {
   /** Bank register payee, used to match imported payments to a vendor. Null for expenses and bills. */
   payee: string | null;
   fromCardAccount: boolean;
+  /** Known for payments brought in from bank statements: a card purchase or a transfer. */
+  lineKind?: "CARD" | "TRANSFER" | null;
 }
 
 export interface PayeeRuleInput {
@@ -114,6 +116,8 @@ export interface Report {
   unmatchedPayees: UnmatchedPayee[];
   /** Expenses and bill payments with no vendor on them: they can't be counted for anybody. */
   noVendor: { count: number; total: number };
+  /** Bank payments with no vendor that aren't offered for matching. */
+  skipped: Record<"cards" | "transfers", { count: number; total: number }>;
 }
 
 const toCents = (dollars: number) => Math.round(dollars * 100);
@@ -183,6 +187,9 @@ export function buildReport(
   const unmatched = new Map<string, { payee: string; cents: number; records: Set<string> }>();
   let noVendorCents = 0;
   const noVendorRecords = new Set<string>();
+  const skippedCards = { cents: 0, records: new Set<string>() };
+  const skippedTransfers = { cents: 0, records: new Set<string>() };
+  const tally = (s: typeof skippedCards) => ({ count: s.records.size, total: s.cents / 100 });
 
   for (const p of payments) {
     const cents = toCents(p.amount);
@@ -196,6 +203,14 @@ export function buildReport(
 
     if (!vendorId) {
       if (p.fromCardAccount) continue;
+      // Card companies report card purchases, and a transfer pays nobody. Counted apart so the
+      // page can say what it left out.
+      if (p.lineKind) {
+        const skipped = p.lineKind === "CARD" ? skippedCards : skippedTransfers;
+        skipped.cents += cents;
+        skipped.records.add(p.recordId);
+        continue;
+      }
       if (p.source === "TRANSACTION" && key) {
         const group = unmatched.get(key) ?? { payee: p.payee!.trim(), cents: 0, records: new Set<string>() };
         group.cents += cents;
@@ -225,7 +240,9 @@ export function buildReport(
         amount: cents / 100,
         excluded: p.fromCardAccount
           ? "CARD_ACCOUNT"
-          : (excludedBy.get(`${p.source}|${p.recordId}|${vendorId}`) ?? null),
+          : p.lineKind === "CARD"
+            ? "CARD_PURCHASE"
+            : (excludedBy.get(`${p.source}|${p.recordId}|${vendorId}`) ?? null),
         possibleDuplicate: false,
       });
     }
@@ -262,5 +279,6 @@ export function buildReport(
     vendors: results,
     unmatchedPayees,
     noVendor: { count: noVendorRecords.size, total: noVendorCents / 100 },
+    skipped: { cards: tally(skippedCards), transfers: tally(skippedTransfers) },
   };
 }

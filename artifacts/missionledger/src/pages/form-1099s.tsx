@@ -56,6 +56,8 @@ interface Report {
   vendors: VendorRow[];
   unmatchedPayees: UnmatchedPayee[];
   noVendor: { count: number; total: number };
+  /** Missing while the server is still on the version before this. */
+  skipped?: Record<"cards" | "transfers", { count: number; total: number }>;
   sortedPayees: { key: string; payee: string; vendorId: string | null; vendorName: string | null }[];
 }
 
@@ -176,7 +178,7 @@ function VendorDetails({
                 <li key={`${p.source}-${p.recordId}`} className={cn("rounded-lg border border-border p-3", p.excluded && "bg-muted/40")}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className={cn("truncate text-sm", p.excluded ? "text-muted-foreground" : "text-foreground")}>{p.description}</p>
+                      <p className={cn("break-words text-sm", p.excluded ? "text-muted-foreground" : "text-foreground")}>{p.description}</p>
                       <p className="mt-0.5 text-xs text-muted-foreground">{day(p.date)} · {SOURCE_LABELS[p.source]}</p>
                     </div>
                     <span className={cn("shrink-0 text-sm font-medium tabular-nums", p.excluded && "text-muted-foreground line-through")}>
@@ -190,8 +192,10 @@ function VendorDetails({
                     </p>
                   )}
                   <div className="mt-2 flex justify-end">
-                    {p.excluded === "CARD_ACCOUNT" ? (
-                      <span className="text-xs text-muted-foreground">Not counted: paid from a credit card account</span>
+                    {p.excluded === "CARD_ACCOUNT" || p.excluded === "CARD_PURCHASE" ? (
+                      <span className="text-xs text-muted-foreground">
+                        Not counted: {p.excluded === "CARD_PURCHASE" ? "paid by card" : "paid from a credit card account"}
+                      </span>
                     ) : p.excluded ? (
                       <span className="flex items-center gap-3 text-xs text-muted-foreground">
                         Not counted: {EXCLUSION_LABELS[p.excluded] ?? p.excluded}
@@ -507,6 +511,19 @@ export default function Form1099sPage() {
               </>
             )}
           </div>
+
+          {report.skipped && report.skipped.cards.count + report.skipped.transfers.count > 0 && (
+            <p className="text-sm text-muted-foreground">
+              Not listed:{" "}
+              {[
+                report.skipped.cards.count > 0 &&
+                  `${count(report.skipped.cards.count, "card purchase")} (${money(report.skipped.cards.total)}), which the card company reports`,
+                report.skipped.transfers.count > 0 &&
+                  `${count(report.skipped.transfers.count, "transfer")} (${money(report.skipped.transfers.total)}) from your bank statements`,
+              ].filter(Boolean).join(", and ")}
+              .
+            </p>
+          )}
 
           {report.sortedPayees.length > 0 && (
             <div>

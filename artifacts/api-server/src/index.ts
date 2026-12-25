@@ -1505,6 +1505,15 @@ async function ensureSchema() {
   for (const table of ["qbo_import_batches", "qbo_import_items", "qbo_account_map"]) {
     await ensureAlter(`${table} row level security`, `ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`);
   }
+
+  // Set by the history import and read by the 1099 list: when a check was written (the row's date
+  // is when it cleared), and whether a line was a card purchase or a transfer.
+  await ensureAlterThrow(
+    "transactions history import columns",
+    `ALTER TABLE public.transactions
+       ADD COLUMN IF NOT EXISTS check_written_date DATE,
+       ADD COLUMN IF NOT EXISTS import_line_kind TEXT`,
+  );
 }
 
 async function main() {

@@ -82,6 +82,8 @@ export interface PlannedLine extends ClassifiedLine {
   fromQuickBooks: boolean;
   /** Set when the match is only likely: the number QuickBooks has this payment under. */
   likelyNumber?: string;
+  /** The date QuickBooks says the check was written. The line's own date is when it cleared. */
+  writtenDate?: string;
 }
 
 const cents = (n: number) => Math.round(n * 100);
@@ -344,6 +346,15 @@ function oneDigitOff(a: string, b: string): boolean {
 
 const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
 
+/**
+ * When a check was written, going by QuickBooks. A check can't be written after it cleared, and
+ * one dated more than a year before is more likely a typing mistake than a stale check.
+ */
+function writtenOn(quickBooks: string, cleared: string): string | undefined {
+  const written = quickBooks < cleared ? quickBooks : cleared;
+  return daysBetween(written, cleared) <= 365 ? written : undefined;
+}
+
 const nameWords = (name: string) => name.toUpperCase().replace(/&/g, "").split(/[^A-Z0-9]+/)
   .filter((w) => w.length > 0 && !["THE", "OF", "AND", "INC", "LLC", "PASTOR", "MR", "MRS", "MS", "DR", "REV"].includes(w));
 
@@ -445,6 +456,7 @@ export function matchToQuickBooks(
           memo: hit.map((v) => v.memo).filter(Boolean).join("; ") || null,
           payee: one(hit.map((v) => v.vendor)) ?? line.payee,
           fromQuickBooks: true,
+          writtenDate: writtenOn(hit.map((v) => v.date).sort()[0], line.date),
         };
       }
       if (candidates.length > 0) differs.push(position);
@@ -463,6 +475,7 @@ export function matchToQuickBooks(
     Object.assign(line, {
       vendor: check.vendor, category: check.category || null, memo: check.memo || null,
       payee: check.vendor, fromQuickBooks: true, likelyNumber: String(Number(check.num)),
+      writtenDate: writtenOn(check.date, line.date),
     });
   }
 

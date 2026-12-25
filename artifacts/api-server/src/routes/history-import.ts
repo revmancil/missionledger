@@ -344,6 +344,7 @@ router.post("/commit", async (req, res) => {
     const add = (i: number, row: {
       date: string; payee: string; cents: number; type: "DEBIT" | "CREDIT"; accountId: string;
       vendor?: string | null; memo?: string | null; check?: string | null;
+      written?: string | null; kind?: "CARD" | "TRANSFER" | null;
     }) => {
       const id = crypto.randomUUID();
       const at = `${row.date} 12:00:00`;
@@ -353,6 +354,7 @@ router.post("/commit", async (req, res) => {
         id, companyId, bank.id, at, payee, row.vendor ?? null, amount, row.type, "RECONCILED", row.accountId, false,
         row.memo?.slice(0, 500) ?? null, row.check ?? null, false, false,
         `${amount}_${row.date}_${payee.trim().toLowerCase().replace(/\s+/g, " ")}`, stamp(i),
+        row.written ?? null, row.kind ?? null,
       ]);
       items.push([batchId, companyId, "TRANSACTION", id]);
       const cash = byId.get(bank.glAccountId)!;
@@ -377,13 +379,15 @@ router.post("/commit", async (req, res) => {
         accountId: chosen[i], vendor: l.vendor ? vendorId.get(nameKey(l.vendor)) ?? null : null,
         memo: (l.likelyNumber ? `Check needed: QuickBooks has this as check #${l.likelyNumber}. ` : "")
           + (l.memo ? `${l.memo} (${l.description})` : l.description),
-        check: l.checkNumber,
+        check: l.checkNumber, written: l.writtenDate,
+        kind: l.type === "CARD_OUT" ? "CARD" : l.type === "TRANSFER_OUT" ? "TRANSFER" : null,
       });
     });
 
     await insertRows(client, "transactions", [
       "id", "company_id", "bank_account_id", "date", "payee", "vendor_id", "amount", "transaction_type", "transaction_status",
       "chart_account_id", "is_split", "memo", "check_number", "is_void", "exclude_from_gl", "transaction_fingerprint", "created_at",
+      "check_written_date", "import_line_kind",
     ], register);
     await insertRows(client, "gl_entries", [
       "id", "company_id", "transaction_id", "source_type", "account_id", "account_code", "account_name", "entry_type",

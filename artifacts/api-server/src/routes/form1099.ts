@@ -102,8 +102,12 @@ async function loadPayments(companyId: string, year: number): Promise<PaymentInp
 
   // Bank register: money out, one row per payment or per split line. Voided payments and both
   // legs of a transfer between the organization's own accounts are not payments to anyone.
+  // A check counts on the day it was written, when that is known, not the day it cleared.
+  // LEAST skips a NULL, so rows without a written date keep their own.
+  const counted = "LEAST(t.check_written_date, t.date::date)";
   const register = pool.query(
-    `SELECT t.id, to_char(t.date, 'YYYY-MM-DD') AS date, t.payee, t.check_number,
+    `SELECT t.id, to_char(${counted}, 'YYYY-MM-DD') AS date, to_char(t.date, 'YYYY-MM-DD') AS cleared,
+            t.payee, t.check_number, t.import_line_kind,
             COALESCE(s.amount, t.amount)::float8 AS amount,
             COALESCE(s.vendor_id, t.vendor_id) AS vendor_id,
             COALESCE(b.account_type ILIKE '%credit%', FALSE) AS card
@@ -111,7 +115,7 @@ async function loadPayments(companyId: string, year: number): Promise<PaymentInp
        LEFT JOIN transaction_splits s ON s.transaction_id = t.id AND s.company_id = t.company_id AND t.is_split
        LEFT JOIN bank_accounts b ON b.id = t.bank_account_id AND b.company_id = t.company_id
       WHERE t.company_id = $1
-        AND t.date >= $2 AND t.date < $3
+        AND ${counted} >= $2 AND ${counted} < $3
         AND t.transaction_type = 'DEBIT'
         AND t.is_void = FALSE AND t.transaction_status <> 'VOID'
         AND t.transfer_pair_transaction_id IS NULL AND t.exclude_from_gl = FALSE`,
@@ -140,16 +144,23 @@ async function loadPayments(companyId: string, year: number): Promise<PaymentInp
 
   const [t, e, b] = await Promise.all([register, expenseRows, billRows]);
   return [
-    ...t.rows.map((r): PaymentInput => ({
-      source: "TRANSACTION",
-      recordId: r.id,
-      date: r.date,
-      description: r.check_number ? `${r.payee} (check ${r.check_number})` : r.payee,
-      amount: r.amount,
-      vendorId: r.vendor_id,
-      payee: r.payee,
-      fromCardAccount: r.card,
-    })),
+    ...t.rows.map((r): PaymentInput => {
+      const notes = [
+        r.check_number ? `check ${r.check_number}` : "",
+        r.cleared !== r.date ? `cleared ${r.cleared.slice(5, 7)}/${r.cleared.slice(8, 10)}/${r.cleared.slice(0, 4)}` : "",
+      ].filter(Boolean);
+      return {
+        source: "TRANSACTION",
+        recordId: r.id,
+        date: r.date,
+        description: notes.length ? `${r.payee} (${notes.join(", ")})` : r.payee,
+        amount: r.amount,
+        vendorId: r.vendor_id,
+        payee: r.payee,
+        fromCardAccount: r.card,
+        lineKind: r.import_line_kind,
+      };
+    }),
     ...e.rows.map((r): PaymentInput => ({
       source: "EXPENSE",
       recordId: r.id,
@@ -216,6 +227,7 @@ router.get("/", requireAuth, requireFinanceAccess, requireEnterprise, async (req
       vendors: report.vendors.map((v) => ({ ...v, taxIdMasked: vendors.masked.get(v.id) ?? null })),
       unmatchedPayees: report.unmatchedPayees,
       noVendor: report.noVendor,
+      skipped: report.skipped,
       // A rule pointing at a vendor that has since been deleted no longer does anything.
       sortedPayees: payeeRules
         .filter((r) => r.vendorId === null || names.has(r.vendorId))
