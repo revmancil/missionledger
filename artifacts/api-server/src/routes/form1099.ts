@@ -75,10 +75,10 @@ async function loadVendors(companyId: string) {
   const { rows } = await pool.query(
     `SELECT v.id, v.name, v.tax_id, s.treatment, w.tax_classification
        FROM vendors v
-       LEFT JOIN vendor_1099_settings s ON s.company_id = v.company_id AND s.vendor_id = v.id
+       LEFT JOIN vendor_1099_settings s ON s.company_id::text = v.company_id::text AND s.vendor_id::text = v.id::text
        LEFT JOIN LATERAL (
          SELECT tax_classification FROM vendor_w9s
-          WHERE company_id = v.company_id AND vendor_id = v.id
+          WHERE company_id::text = v.company_id::text AND vendor_id::text = v.id::text
           ORDER BY created_at DESC, id DESC
           LIMIT 1
        ) w ON TRUE
@@ -97,6 +97,8 @@ async function loadVendors(companyId: string) {
   return { inputs, masked };
 }
 
+// Tables on the live database don't all store IDs as the same type (text in some, uuid in
+// others), and Postgres won't compare the two. So IDs from different tables are compared as text.
 async function loadPayments(companyId: string, year: number): Promise<PaymentInput[]> {
   const range = [companyId, `${year}-01-01`, `${year + 1}-01-01`];
 
@@ -109,36 +111,37 @@ async function loadPayments(companyId: string, year: number): Promise<PaymentInp
     `SELECT t.id, to_char(${counted}, 'YYYY-MM-DD') AS date, to_char(t.date, 'YYYY-MM-DD') AS cleared,
             t.payee, t.check_number, t.import_line_kind,
             COALESCE(s.amount, t.amount)::float8 AS amount,
-            COALESCE(s.vendor_id, t.vendor_id) AS vendor_id,
-            COALESCE(b.account_type ILIKE '%credit%', FALSE) AS card
+            COALESCE(s.vendor_id::text, t.vendor_id::text) AS vendor_id,
+            COALESCE(b.account_type::text ILIKE '%credit%', FALSE) AS card
        FROM transactions t
-       LEFT JOIN transaction_splits s ON s.transaction_id = t.id AND s.company_id = t.company_id AND t.is_split
-       LEFT JOIN bank_accounts b ON b.id = t.bank_account_id AND b.company_id = t.company_id
+       LEFT JOIN transaction_splits s
+         ON s.transaction_id::text = t.id::text AND s.company_id::text = t.company_id::text AND t.is_split
+       LEFT JOIN bank_accounts b ON b.id::text = t.bank_account_id::text AND b.company_id::text = t.company_id::text
       WHERE t.company_id = $1
         AND ${counted} >= $2 AND ${counted} < $3
-        AND t.transaction_type = 'DEBIT'
-        AND t.is_void = FALSE AND t.transaction_status <> 'VOID'
+        AND t.transaction_type::text = 'DEBIT'
+        AND t.is_void = FALSE AND t.transaction_status::text <> 'VOID'
         AND t.transfer_pair_transaction_id IS NULL AND t.exclude_from_gl = FALSE`,
     range,
   );
   const expenseRows = pool.query(
     `SELECT e.id, to_char(e.date, 'YYYY-MM-DD') AS date, e.description, e.amount::float8 AS amount, e.vendor_id
        FROM expenses e
-       LEFT JOIN journal_entries j ON j.id = e.journal_entry_id AND j.company_id = e.company_id
+       LEFT JOIN journal_entries j ON j.id::text = e.journal_entry_id::text AND j.company_id::text = e.company_id::text
       WHERE e.company_id = $1
         AND e.date >= $2 AND e.date < $3
-        AND (j.id IS NULL OR j.status <> 'VOID')`,
+        AND (j.id IS NULL OR j.status::text <> 'VOID')`,
     range,
   );
   const billRows = pool.query(
     `SELECT p.id, to_char(p.date, 'YYYY-MM-DD') AS date, b.description, p.amount::float8 AS amount, b.vendor_id
        FROM bill_payments p
-       JOIN bills b ON b.id = p.bill_id AND b.company_id = p.company_id
-       LEFT JOIN journal_entries j ON j.id = p.journal_entry_id AND j.company_id = p.company_id
+       JOIN bills b ON b.id::text = p.bill_id::text AND b.company_id::text = p.company_id::text
+       LEFT JOIN journal_entries j ON j.id::text = p.journal_entry_id::text AND j.company_id::text = p.company_id::text
       WHERE p.company_id = $1
         AND p.date >= $2 AND p.date < $3
-        AND b.status <> 'VOID'
-        AND (j.id IS NULL OR j.status <> 'VOID')`,
+        AND b.status::text <> 'VOID'
+        AND (j.id IS NULL OR j.status::text <> 'VOID')`,
     range,
   );
 

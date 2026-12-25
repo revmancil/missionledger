@@ -357,16 +357,16 @@ async function undoHistory(req: Request<any>, res: Response, client: PoolClient,
   const of = (type: string) => items.filter((i) => i.entity_type === type).map((i) => i.entity_id as string);
   const txIds = of("TRANSACTION");
   for (const table of ["gl_entries", "transaction_splits", "reconciliation_items"]) {
-    await client.query(`DELETE FROM ${table} WHERE transaction_id = ANY($1::text[])`, [txIds]);
+    await client.query(`DELETE FROM ${table} WHERE transaction_id::text = ANY($1::text[])`, [txIds]);
   }
-  await client.query(`DELETE FROM transactions WHERE company_id = $1 AND id = ANY($2::text[])`, [companyId, txIds]);
+  await client.query(`DELETE FROM transactions WHERE company_id = $1 AND id::text = ANY($2::text[])`, [companyId, txIds]);
   await client.query(`DELETE FROM reconciliations WHERE company_id = $1 AND id = $2`, [companyId, reconciliationId]);
 
   // Vendors this import added go too, unless something else has used them since.
   const vendorIds = of("VENDOR");
   const used = await idsInUse(client, VENDOR_REF_COLUMNS, vendorIds);
   const dropVendors = vendorIds.filter((id) => !used.has(id));
-  if (dropVendors.length) await client.query(`DELETE FROM vendors WHERE company_id = $1 AND id = ANY($2::text[])`, [companyId, dropVendors]);
+  if (dropVendors.length) await client.query(`DELETE FROM vendors WHERE company_id = $1 AND id::text = ANY($2::text[])`, [companyId, dropVendors]);
 
   const outcome = { removed: txIds.length, keptBecauseInUse: vendorIds.length - dropVendors.length };
   await client.query(`UPDATE qbo_import_batches SET undone_at = NOW(), summary = summary || $2::jsonb WHERE id = $1`, [batchId, JSON.stringify(outcome)]);
