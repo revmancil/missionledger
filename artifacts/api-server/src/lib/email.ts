@@ -108,7 +108,10 @@ export async function sendWelcomeEmail(toEmail: string, orgName: string, trialDa
   });
 }
 
-export async function sendSubscriptionConfirmedEmail(toEmail: string, orgName: string): Promise<void> {
+export async function sendSubscriptionConfirmedEmail(toEmail: string, orgName: string, firstChargeAt: string | null = null): Promise<void> {
+  const firstCharge = firstChargeAt
+    ? ` Your free trial continues, and your card will first be charged on <strong>${new Date(firstChargeAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/Chicago" })}</strong>.`
+    : "";
   await send({
     to: toEmail,
     subject: "Your MissionLedger subscription is confirmed",
@@ -119,7 +122,7 @@ export async function sendSubscriptionConfirmedEmail(toEmail: string, orgName: s
         </div>
         <h2 style="font-size: 22px; font-weight: 600; margin: 0 0 12px;">Subscription confirmed ✓</h2>
         <p style="color: #555; line-height: 1.6; margin: 0 0 16px;">
-          Thank you, <strong>${orgName}</strong>! Your MissionLedger subscription is now active. Full access to all features has been unlocked.
+          Thank you, <strong>${orgName}</strong>! Your MissionLedger subscription is now active. Full access to all features has been unlocked.${firstCharge}
         </p>
         <p style="color: #555; line-height: 1.6; margin: 0 0 24px;">
           You can manage your subscription, update payment methods, or download invoices anytime from the <strong>Billing</strong> section in your dashboard.

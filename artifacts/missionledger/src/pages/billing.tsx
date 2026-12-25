@@ -29,6 +29,8 @@ interface CurrentPlan {
   interval: "month" | "year";
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
+  /** Set while the subscription is in its free trial: when the first charge happens. */
+  trialEndsAt: string | null;
 }
 
 interface SubscriptionInfo {
@@ -37,6 +39,8 @@ interface SubscriptionInfo {
   stripeCustomerId: string | null;
   subscription: any;
   currentPlan?: CurrentPlan | null;
+  /** When subscribing now would first charge the card. Null means today. */
+  firstChargeAt?: string | null;
   isComped?: boolean;
   compedNote?: string | null;
 }
@@ -63,6 +67,8 @@ function formatAmount(amount: number, currency: string, minimumFractionDigits = 
     minimumFractionDigits,
   }).format(amount / 100);
 }
+
+const longDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 
 function authHeaders(): Record<string, string> {
   const token = localStorage.getItem("ml_token");
@@ -99,22 +105,26 @@ export default function BillingPage() {
       .catch(() => setStripeConfigured(false))
       .finally(() => setLoadingPlans(false));
 
+    loadSubscription();
+  }, []);
+
+  const loadSubscription = () =>
     fetch("/api/stripe/subscription", { credentials: "include", headers: authHeaders() })
       .then((r) => r.json())
-      .then((info) => {
+      .then((info: SubscriptionInfo) => {
         setSubscriptionInfo(info);
         // Show prices the way they're billed, so the choice in front of them is a change.
         if (info?.currentPlan?.interval) setBillingInterval(info.currentPlan.interval);
         const params = new URLSearchParams(window.location.search);
         if (params.get("success") === "1") {
           window.history.replaceState({}, "", window.location.pathname);
-          toast.success("Subscription activated! Welcome aboard.");
+          const firstCharge = info?.currentPlan?.trialEndsAt;
+          toast.success(firstCharge ? `You're subscribed. Your first charge is on ${longDate(firstCharge)}.` : "Subscription activated! Welcome aboard.");
           fetch("/api/stripe/notify-subscribed", { method: "POST", credentials: "include", headers: authHeaders() }).catch(() => {});
         }
       })
       .catch(() => {})
       .finally(() => setLoadingSubscription(false));
-  }, []);
 
   const handleCheckout = async (priceId: string) => {
     setCheckingOut(priceId);
@@ -135,7 +145,10 @@ export default function BillingPage() {
     }
   };
 
-  const handleChangePlan = async (priceId: string) => {
+  const handleChangePlan = async (priceId: string, planName: string, cost: string) => {
+    // During a trial the change happens here, without Stripe's confirmation page.
+    const trialEnd = subscriptionInfo?.currentPlan?.trialEndsAt;
+    if (trialEnd && !window.confirm(`Switch to ${planName}? Nothing is charged today. Your first charge will be ${cost} on ${longDate(trialEnd)}.`)) return;
     setCheckingOut(priceId);
     try {
       const res = await fetch("/api/stripe/change-plan", {
@@ -146,6 +159,12 @@ export default function BillingPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Failed to open plan changes");
+      if (json.changed) {
+        await loadSubscription();
+        toast.success("Plan changed. Nothing was charged.");
+        setCheckingOut(null);
+        return;
+      }
       window.location.href = json.url;
     } catch (err: any) {
       toast.error(err.message || "Failed to open plan changes");
@@ -153,16 +172,22 @@ export default function BillingPage() {
     }
   };
 
-  const handlePortal = async () => {
+  const handlePortal = async (action?: "cancel" | "resume") => {
     setOpeningPortal(true);
     try {
       const res = await fetch("/api/stripe/portal", {
         method: "POST",
         credentials: "include",
-        headers: authHeaders(),
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ action }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Failed to open portal");
+      if (json.resumed) {
+        await loadSubscription();
+        toast.success("Your subscription will continue after the trial.");
+        return;
+      }
       window.location.href = json.url;
     } catch (err: any) {
       toast.error(err.message || "Failed to open billing portal");
@@ -177,6 +202,7 @@ export default function BillingPage() {
   const hasActiveSubscription = currentStatus === "ACTIVE";
   const currentPlan = hasActiveSubscription ? (subscriptionInfo?.currentPlan ?? null) : null;
   const currentPlanName = currentPlan ? plans.find((p) => p.id === currentPlan.productId)?.name : undefined;
+  const chargeDate = hasActiveSubscription ? currentPlan?.trialEndsAt ?? null : subscriptionInfo?.firstChargeAt ?? null;
   const periodEnd = currentPlan?.currentPeriodEnd
     ? new Date(currentPlan.currentPeriodEnd).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
     : null;
@@ -249,17 +275,34 @@ export default function BillingPage() {
                     </p>
                     {currentPlan && periodEnd && (
                       <p className="text-xs text-muted-foreground">
-                        {currentPlan.cancelAtPeriodEnd ? `Ends on ${periodEnd}` : `Renews on ${periodEnd}`}
+                        {currentPlan.trialEndsAt
+                          ? currentPlan.cancelAtPeriodEnd
+                            ? `Canceled, so you won't be charged. Access ends on ${longDate(currentPlan.trialEndsAt)}`
+                            : `Free trial. Your first charge is on ${longDate(currentPlan.trialEndsAt)}`
+                          : currentPlan.cancelAtPeriodEnd ? `Ends on ${periodEnd}` : `Renews on ${periodEnd}`}
                       </p>
                     )}
                     <p className="text-xs text-muted-foreground">
-                      Pick a plan below to switch, or manage your card and invoices in the billing portal.
+                      {currentPlan?.trialEndsAt
+                        ? "Pick a plan below to switch. Switching during the trial doesn't charge you."
+                        : "Pick a plan below to switch, or manage your card and invoices in the billing portal."}
                     </p>
                   </div>
                 </div>
-                <Button variant="outline" onClick={handlePortal} disabled={openingPortal}>
-                  {openingPortal ? "Opening..." : "Manage Billing"}
-                </Button>
+                {currentPlan?.trialEndsAt ? (
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button variant="outline" onClick={() => handlePortal()} disabled={openingPortal}>
+                      Update card
+                    </Button>
+                    <Button variant="outline" onClick={() => handlePortal(currentPlan.cancelAtPeriodEnd ? "resume" : "cancel")} disabled={openingPortal}>
+                      {currentPlan.cancelAtPeriodEnd ? "Keep subscription" : "Cancel subscription"}
+                    </Button>
+                  </div>
+                ) : (
+                  <Button variant="outline" onClick={() => handlePortal()} disabled={openingPortal}>
+                    {openingPortal ? "Opening..." : "Manage Billing"}
+                  </Button>
+                )}
               </div>
             ) : currentStatus === "TRIAL" ? (
               <div className="flex items-center gap-3">
@@ -269,7 +312,9 @@ export default function BillingPage() {
                 <div>
                   <p className="text-sm font-medium">You're on the free trial</p>
                   <p className="text-xs text-muted-foreground">
-                    Subscribe to a plan below to unlock full features and continue using MissionLedger.
+                    {subscriptionInfo?.firstChargeAt
+                      ? `Subscribe any time. Your card won't be charged until ${longDate(subscriptionInfo.firstChargeAt)}.`
+                      : "Subscribe to a plan below to unlock full features and continue using MissionLedger."}
                   </p>
                 </div>
               </div>
@@ -443,7 +488,9 @@ export default function BillingPage() {
                             className="w-full"
                             variant={isPopular ? "default" : "outline"}
                             disabled={!!checkingOut || isCurrentPrice}
-                            onClick={() => (hasActiveSubscription ? handleChangePlan(activePrice.id) : handleCheckout(activePrice.id))}
+                            onClick={() => (hasActiveSubscription
+                              ? handleChangePlan(activePrice.id, plan.name, `${formatAmount(activePrice.unit_amount, activePrice.currency)} a ${billingInterval}`)
+                              : handleCheckout(activePrice.id))}
                           >
                             {checkingOut === activePrice.id
                               ? "Redirecting…"
@@ -459,6 +506,12 @@ export default function BillingPage() {
                               ? "Subscribe Annually"
                               : "Subscribe Monthly"}
                           </Button>
+                        )}
+                        {/* Say when the money moves, before they click. */}
+                        {activePrice && subscriptionInfo && !isCurrentPrice && (chargeDate || !hasActiveSubscription) && (
+                          <p className="mt-2 text-center text-xs text-muted-foreground">
+                            {chargeDate ? `No charge until ${longDate(chargeDate)}` : `${formatAmount(activePrice.unit_amount, activePrice.currency)} charged today`}
+                          </p>
                         )}
                       </div>
                     </CardContent>

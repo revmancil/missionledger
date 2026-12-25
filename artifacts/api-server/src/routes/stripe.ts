@@ -9,6 +9,7 @@ import { getPublicFrontendBase } from "../lib/frontendUrl";
 import { checkSubscriptionIfDue, checkSubscriptionNow } from "../lib/subscriptionSync";
 import { describeSubscription, type CurrentPlan } from "../lib/billingPlan";
 import { forgetCachedPlan } from "../lib/entitlements";
+import { appTrialEnd, firstChargeDate } from "../lib/trial";
 
 const router = Router();
 
@@ -148,6 +149,7 @@ router.get("/subscription", requireAuth, async (req, res) => {
           interval: livePlan.interval,
           currentPeriodEnd: livePlan.currentPeriodEnd,
           cancelAtPeriodEnd: livePlan.cancelAtPeriodEnd,
+          trialEndsAt: livePlan.trialEndsAt,
         }
       : null;
 
@@ -157,8 +159,7 @@ router.get("/subscription", requireAuth, async (req, res) => {
       subscription = await stripeStorage.getSubscription(company.stripeSubscriptionId).catch(() => null);
     }
 
-    const trialExpiry = new Date(company.createdAt);
-    trialExpiry.setDate(trialExpiry.getDate() + 14);
+    const trialExpiry = appTrialEnd(company.createdAt);
     const msRemaining = trialExpiry.getTime() - Date.now();
     const daysRemaining = Math.max(0, Math.ceil(msRemaining / (1000 * 60 * 60 * 24)));
 
@@ -168,6 +169,8 @@ router.get("/subscription", requireAuth, async (req, res) => {
       stripeCustomerId: company.stripeCustomerId,
       trialExpiresAt: trialExpiry.toISOString(),
       daysRemaining,
+      // When subscribing now would first charge the card. Null means today.
+      firstChargeAt: firstChargeDate(company)?.toISOString() ?? null,
       isTrialExpired: company.subscriptionStatus === "TRIAL" && msRemaining <= 0,
       subscription,
       isComped,
@@ -214,11 +217,14 @@ router.post("/checkout", requireAuth, requireAdmin, async (req, res) => {
     }
 
     const base = getPublicFrontendBase(req);
+    const firstCharge = firstChargeDate(company);
     const session = await stripe.checkout.sessions.create({
       customer: customerId,
       payment_method_types: ["card"],
       line_items: [{ price: priceId, quantity: 1 }],
       mode: "subscription",
+      // Without this Stripe charges at once, ending a free trial the customer was promised.
+      ...(firstCharge ? { subscription_data: { trial_end: Math.floor(firstCharge.getTime() / 1000) } } : {}),
       success_url: `${base}/billing?success=1`,
       cancel_url: `${base}/billing?cancelled=1`,
     });
@@ -251,6 +257,17 @@ router.post("/change-plan", requireAuth, requireAdmin, async (req, res) => {
     }
 
     const stripe = await getUncachableStripeClient();
+    // Stripe's plan-change page ends a free trial and charges at once, so during a trial the
+    // plan is changed here instead, keeping the date of the first charge.
+    if (current.trialEndsAt) {
+      await stripe.subscriptions.update(current.subscriptionId, {
+        items: [{ id: current.itemId, price: priceId, quantity: 1 }],
+        trial_end: Math.floor(Date.parse(current.trialEndsAt) / 1000),
+        proration_behavior: "none",
+      });
+      forgetCachedPlan(company.stripeCustomerId);
+      return void res.json({ changed: true });
+    }
     const session = await stripe.billingPortal.sessions.create({
       customer: company.stripeCustomerId,
       return_url: `${getPublicFrontendBase(req)}/billing`,
@@ -280,9 +297,22 @@ router.post("/portal", requireAuth, requireAdmin, async (req, res) => {
 
     const stripe = await getUncachableStripeClient();
     const base = getPublicFrontendBase(req);
+    // The full portal offers plan switching, which would end a free trial and charge at once.
+    // During a trial, open it on one task only.
+    const current = await loadCurrentPlan(company.stripeCustomerId);
+    if (current?.trialEndsAt && req.body?.action === "resume") {
+      await stripe.subscriptions.update(current.subscriptionId, { cancel_at_period_end: false });
+      forgetCachedPlan(company.stripeCustomerId);
+      return void res.json({ resumed: true });
+    }
+    const trialFlow = !current?.trialEndsAt ? null
+      : req.body?.action === "cancel"
+      ? { type: "subscription_cancel" as const, subscription_cancel: { subscription: current.subscriptionId } }
+      : { type: "payment_method_update" as const };
     const session = await stripe.billingPortal.sessions.create({
       customer: company.stripeCustomerId,
       return_url: `${base}/billing`,
+      ...(trialFlow ? { flow_data: trialFlow } : {}),
     });
 
     res.json({ url: session.url });
@@ -301,7 +331,9 @@ router.post("/notify-subscribed", requireAuth, requireAdmin, async (req, res) =>
 
     const adminEmail = (req as any).user.email;
     if (adminEmail) {
-      await sendSubscriptionConfirmedEmail(adminEmail, company.name);
+      const { rows } = await pool.query(`SELECT stripe_customer_id FROM companies WHERE id = $1`, [companyId]);
+      const current = await loadCurrentPlan(rows[0]?.stripe_customer_id);
+      await sendSubscriptionConfirmedEmail(adminEmail, company.name, current?.trialEndsAt ?? null);
     }
     res.json({ ok: true });
   } catch (err: any) {

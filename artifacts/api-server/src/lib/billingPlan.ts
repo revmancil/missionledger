@@ -12,6 +12,8 @@ export interface CurrentPlan {
   /** When the current billing period ends (the next charge, unless it cancels). ISO 8601. */
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
+  /** Set while the subscription is in its free trial: when the first charge happens. ISO 8601. */
+  trialEndsAt: string | null;
 }
 
 // past_due stays: Stripe is still retrying the card, so they are still on the plan.
@@ -34,5 +36,6 @@ export function describeSubscription(subscriptions: readonly Stripe.Subscription
     interval,
     currentPeriodEnd: typeof periodEnd === "number" ? new Date(periodEnd * 1000).toISOString() : null,
     cancelAtPeriodEnd: sub.cancel_at_period_end === true,
+    trialEndsAt: sub.status === "trialing" && sub.trial_end ? new Date(sub.trial_end * 1000).toISOString() : null,
   };
 }
