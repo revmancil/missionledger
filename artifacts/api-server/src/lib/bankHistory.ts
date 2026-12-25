@@ -80,6 +80,8 @@ export interface PlannedLine extends ClassifiedLine {
   category: string | null;
   memo: string | null;
   fromQuickBooks: boolean;
+  /** Set when the match is only likely: the number QuickBooks has this payment under. */
+  likelyNumber?: string;
 }
 
 const cents = (n: number) => Math.round(n * 100);
@@ -331,12 +333,76 @@ export interface MatchResult {
   quickBooksChecks: number;
   sameNumberDifferentAmount: number;
   neverCleared: number;
+  likely: number;
+}
+
+/** One digit added or missing, such as check 14729 read as 1729. */
+function oneDigitOff(a: string, b: string): boolean {
+  const [short, long] = a.length < b.length ? [a, b] : [b, a];
+  return long.length - short.length === 1 && [...long].some((_, i) => long.slice(0, i) + long.slice(i + 1) === short);
+}
+
+const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
+
+const nameWords = (name: string) => name.toUpperCase().replace(/&/g, "").split(/[^A-Z0-9]+/)
+  .filter((w) => w.length > 0 && !["THE", "OF", "AND", "INC", "LLC", "PASTOR", "MR", "MRS", "MS", "DR", "REV"].includes(w));
+
+/**
+ * Whether the name the bank printed on a check can be the QuickBooks payee. Banks and
+ * bookkeepers abbreviate differently, so a shared word, the start of one, or initials will do.
+ */
+export function namesAgree(bankName: string, vendor: string): boolean {
+  const a = nameWords(bankName);
+  const b = nameWords(vendor);
+  const initials = (words: string[]) => words.map((w) => w[0]).join("");
+  // "FGBC" for Full Gospel Baptist Church Fellowship: an abbreviation that starts the other's initials.
+  const abbreviates = (short: string[], long: string[]) => short.length > 0 && short[0].length > 2 && initials(long).startsWith(short[0]);
+  if (a.join("") === b.join("") || abbreviates(a, b) || abbreviates(b, a)) return true;
+  return a.some((x) => b.some((y) => (x.length > 2 && x === y) || (x.length > 3 && y.length > 3 && x.slice(0, 4) === y.slice(0, 4))));
+}
+
+/** A check line the bank printed no name on is described only by its number. */
+const UNNAMED_CHECK = /^Check( \d+)?$/;
+
+/**
+ * Pairs checks left over after exact matching. The amount must be identical, the check must have
+ * cleared no more than 90 days after it was written, and the numbers must look like a slip: one
+ * digit added or missing, or no more than 10 apart. A name printed on the bank's line must agree
+ * with the payee. Each side is used once, best pairs first.
+ */
+function pairLikely(lines: PlannedLine[], unused: VendorLine[]): Array<{ line: PlannedLine; check: VendorLine }> {
+  const open = new Map<number, PlannedLine[]>(); // amount -> unmatched bank checks
+  for (const l of lines) {
+    if (l.direction !== "OUT" || !l.checkNumber || l.fromQuickBooks) continue;
+    open.set(l.amount, [...(open.get(l.amount) ?? []), l]);
+  }
+  const found: Array<{ line: PlannedLine; check: VendorLine; rank: number; apart: number; days: number }> = [];
+  for (const check of unused) {
+    const number = String(Number(check.num));
+    for (const line of open.get(-check.cents) ?? []) {
+      const days = daysBetween(check.date, line.date);
+      if (line.checkNumber === number || days < -7 || days > 90) continue;
+      if (!UNNAMED_CHECK.test(line.payee) && !namesAgree(line.payee, check.vendor)) continue;
+      const apart = Math.abs(Number(line.checkNumber) - Number(number));
+      const rank = oneDigitOff(line.checkNumber!, number) ? 0 : apart <= 10 ? 1 : null;
+      if (rank !== null) found.push({ line, check, rank, apart, days: Math.abs(days) });
+    }
+  }
+  found.sort((a, b) => a.rank - b.rank || a.apart - b.apart || a.days - b.days);
+  const taken = new Set<object>();
+  return found.filter((p) => {
+    if (taken.has(p.line) || taken.has(p.check)) return false;
+    taken.add(p.line);
+    taken.add(p.check);
+    return true;
+  });
 }
 
 /**
- * Labels bank lines with what QuickBooks knows about them. Only an identical check number AND
- * amount counts. Where QuickBooks has nothing, the name written on the bank line is used if it is
- * one of the vendor names.
+ * Labels bank lines with what QuickBooks knows about them. An identical check number AND amount is
+ * a match. A leftover check with the same amount under a slightly different number is labelled
+ * too, and flagged as only likely. Where QuickBooks has nothing, the name written on the bank line
+ * is used if it is one of the vendor names.
  */
 export function matchToQuickBooks(
   lines: ClassifiedLine[],
@@ -344,10 +410,10 @@ export function matchToQuickBooks(
   knownVendorNames: string[],
 ): MatchResult {
   const byNumber = new Map<string, VendorLine[]>();
-  let quickBooksChecks = 0;
+  const checks: VendorLine[] = [];
   for (const v of vendorLines) {
     if (!/check/i.test(v.type) || !/^\d+$/.test(v.num) || v.cents >= 0) continue;
-    quickBooksChecks++;
+    checks.push(v);
     const key = String(Number(v.num));
     byNumber.set(key, [...(byNumber.get(key) ?? []), v]);
   }
@@ -360,8 +426,8 @@ export function matchToQuickBooks(
 
   const used = new Set<VendorLine>();
   let matched = 0;
-  let differs = 0;
-  const planned = lines.map((line): PlannedLine => {
+  const differs: number[] = []; // positions of bank checks whose number is right but amount is not
+  const planned = lines.map((line, position): PlannedLine => {
     const plain = { ...line, vendor: null, category: null, memo: null, fromQuickBooks: false };
     if (line.direction === "OUT" && line.checkNumber) {
       const candidates = (byNumber.get(line.checkNumber) ?? []).filter((v) => !used.has(v));
@@ -381,7 +447,7 @@ export function matchToQuickBooks(
           fromQuickBooks: true,
         };
       }
-      if (candidates.length > 0) differs++;
+      if (candidates.length > 0) differs.push(position);
     }
     // Card purchases are reported by the card processor, never on a 1099, so they aren't linked.
     if (line.direction === "OUT" && line.type !== "CARD_OUT") {
@@ -391,11 +457,26 @@ export function matchToQuickBooks(
     return plain;
   });
 
+  const likely = pairLikely(planned, checks.filter((v) => !used.has(v)));
+  for (const { line, check } of likely) {
+    used.add(check);
+    Object.assign(line, {
+      vendor: check.vendor, category: check.category || null, memo: check.memo || null,
+      payee: check.vendor, fromQuickBooks: true, likelyNumber: String(Number(check.num)),
+    });
+  }
+
   const bankNumbers = new Set(lines.filter((l) => l.direction === "OUT" && l.checkNumber).map((l) => l.checkNumber));
   let neverCleared = 0;
-  for (const [number, list] of byNumber) if (!bankNumbers.has(number)) neverCleared += list.length;
+  for (const [number, list] of byNumber) {
+    if (!bankNumbers.has(number)) neverCleared += list.filter((v) => !used.has(v)).length;
+  }
 
-  return { lines: planned, matched, quickBooksChecks, sameNumberDifferentAmount: differs, neverCleared };
+  return {
+    lines: planned, matched, quickBooksChecks: checks.length,
+    sameNumberDifferentAmount: differs.filter((i) => !planned[i].likelyNumber).length,
+    neverCleared, likely: likely.length,
+  };
 }
 
 // ─── Choosing accounts ───────────────────────────────────────────────────────

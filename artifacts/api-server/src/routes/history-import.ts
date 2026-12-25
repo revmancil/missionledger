@@ -218,6 +218,9 @@ router.post("/preview", async (req, res) => {
     if (history.accountNumber && bank.lastFour && !history.accountNumber.endsWith(bank.lastFour)) {
       warnings.push(`The statements are for an account ending ${history.accountNumber.slice(-4)}, but "${bank.name}" ends ${bank.lastFour}.`);
     }
+    if (match.likely > 0) {
+      warnings.push(`${match.likely} check(s) match a QuickBooks entry for the same amount under a slightly different check number. The payee and category are filled in, and each is marked "Check needed" in its memo. Confirm them against the check images, especially before preparing 1099s.`);
+    }
     if (match.sameNumberDifferentAmount > 0) {
       warnings.push(`${match.sameNumberDifferentAmount} check(s) cleared for a different amount than QuickBooks shows. The bank's amount is used and they are not labelled from QuickBooks.`);
     }
@@ -372,7 +375,9 @@ router.post("/commit", async (req, res) => {
       add(i + 1, {
         date: l.date, payee: l.payee, cents: l.amount, type: l.direction === "IN" ? "CREDIT" : "DEBIT",
         accountId: chosen[i], vendor: l.vendor ? vendorId.get(nameKey(l.vendor)) ?? null : null,
-        memo: l.memo ? `${l.memo} (${l.description})` : l.description, check: l.checkNumber,
+        memo: (l.likelyNumber ? `Check needed: QuickBooks has this as check #${l.likelyNumber}. ` : "")
+          + (l.memo ? `${l.memo} (${l.description})` : l.description),
+        check: l.checkNumber,
       });
     });
 
