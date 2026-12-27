@@ -261,6 +261,19 @@ router.get("/", requireAuth, requireFinanceAccess, requireEnterprise, async (req
   }
 });
 
+/** The choice saved for each vendor, for the Vendors page. A vendor with none is AUTO. */
+router.get("/settings", requireAuth, requireFinanceAccess, requireEnterprise, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT vendor_id AS "vendorId", treatment FROM vendor_1099_settings WHERE company_id = $1`,
+      [userOf(req).companyId],
+    );
+    res.json(rows);
+  } catch (err) {
+    fail(res, err, "settings");
+  }
+});
+
 /** How this vendor is treated: decide from the W-9, force a form type, or no 1099. */
 router.put("/vendors/:vendorId", requireAuth, requireFinanceAccess, requireEnterprise, async (req, res) => {
   try {

@@ -12,6 +12,7 @@ import { formatDate } from "@/lib/utils";
 import { useEntitlements } from "@/hooks/use-entitlements";
 import { authJsonFetch, readJsonSafe } from "@/lib/auth-fetch";
 import { W9Dialog, useW9Status } from "@/components/vendors/W9Dialog";
+import { Select1099, use1099Settings } from "@/components/vendors/Vendor1099";
 
 function TaxIdCell({ vendor, canView }: { vendor: any; canView: boolean }) {
   const [value, setValue] = useState<string | null>(null);
@@ -65,7 +66,9 @@ export default function VendorsPage() {
   const w9ByVendor = new Map((w9Status.data ?? []).map((w9) => [w9.vendorId, w9]));
   // Enterprise organizations see the column; so does anyone who already has W-9s stored.
   const showW9s = financeAccess && w9Status.isSuccess && (enterprise || w9ByVendor.size > 0);
-  const columns = showW9s ? 7 : 6;
+  const settings1099 = use1099Settings(financeAccess && enterprise);
+  const show1099 = financeAccess && enterprise && settings1099.isSuccess;
+  const columns = 6 + (showW9s ? 1 : 0) + (show1099 ? 1 : 0);
   const viewing = (vendors as any[]).find((v) => v.id === viewingId) ?? null;
 
   const filtered = (vendors as any[]).filter((v) =>
@@ -162,6 +165,7 @@ export default function VendorsPage() {
               <TableHead>Phone</TableHead>
               <TableHead>Tax ID</TableHead>
               {showW9s && <TableHead>W-9</TableHead>}
+              {show1099 && <TableHead>1099</TableHead>}
               <TableHead>Status</TableHead>
               <TableHead className="w-[80px]"></TableHead>
             </TableRow>
@@ -181,8 +185,8 @@ export default function VendorsPage() {
                 key={vendor.id}
                 className="cursor-pointer"
                 onClick={(e) => {
-                  // Buttons in the row keep doing their own job.
-                  if (!(e.target as HTMLElement).closest("button")) setViewingId(vendor.id);
+                  // Buttons and menus in the row keep doing their own job.
+                  if (!(e.target as HTMLElement).closest("button, select")) setViewingId(vendor.id);
                 }}
               >
                 <TableCell className="font-medium">
@@ -216,6 +220,11 @@ export default function VendorsPage() {
                     ) : "—"}
                   </TableCell>
                 )}
+                {show1099 && (
+                  <TableCell>
+                    <Select1099 vendor={vendor} value={settings1099.data!.get(vendor.id) ?? "AUTO"} />
+                  </TableCell>
+                )}
                 <TableCell>
                   <span className={`inline-flex items-center px-2 py-1 rounded-md text-xs font-medium ${vendor.isActive ? "bg-emerald-100 text-emerald-700" : "bg-muted text-muted-foreground"}`}>
                     {vendor.isActive ? "Active" : "Inactive"}
@@ -239,6 +248,12 @@ export default function VendorsPage() {
         </div>
         <Pager paged={paged} />
       </div>
+      {show1099 && (
+        <p className="mt-3 text-xs text-muted-foreground">
+          "Automatic" decides from what you paid and the W-9, so corporations are left off. Choose "No 1099" for
+          employees and anyone else who shouldn't get one.
+        </p>
+      )}
 
       <Dialog open={Boolean(viewing)} onOpenChange={(next) => { if (!next) setViewingId(null); }}>
         <DialogContent className="sm:max-w-[480px]">
@@ -267,6 +282,14 @@ export default function VendorsPage() {
                           {w9ByVendor.has(viewing.id) ? "On file (view)" : "Add W-9"}
                         </button>
                       ) : "Not on file"}
+                    </dd>
+                  </>
+                )}
+                {show1099 && (
+                  <>
+                    <dt className="text-muted-foreground">1099</dt>
+                    <dd>
+                      <Select1099 key={viewing.id} vendor={viewing} value={settings1099.data!.get(viewing.id) ?? "AUTO"} />
                     </dd>
                   </>
                 )}
