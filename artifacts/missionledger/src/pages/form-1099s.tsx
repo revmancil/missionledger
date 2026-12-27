@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { authJsonFetch, readJsonSafe } from "@/lib/auth-fetch";
 import { cn, formatDate } from "@/lib/utils";
 import { W9Dialog } from "@/components/vendors/W9Dialog";
+import { FilingTab } from "@/components/form1099/FilingTab";
 import { useEntitlements } from "@/hooks/use-entitlements";
 
 type Status = "MISSING_W9" | "MISSING_TAX_ID" | "REVIEW" | "READY" | "CLOSE" | "UNDER" | "NOT_REQUIRED";
@@ -288,7 +289,7 @@ export default function Form1099sPage() {
   const queryClient = useQueryClient();
   const { enterprise } = useEntitlements();
   const [year, setYear] = useState<number | null>(null);
-  const [tab, setTab] = useState<"vendors" | "payees">("vendors");
+  const [tab, setTab] = useState<"vendors" | "payees" | "filing">("vendors");
   const [filter, setFilter] = useState<Filter>("ALL");
   const [search, setSearch] = useState("");
   const [detailsId, setDetailsId] = useState<string | null>(null);
@@ -412,8 +413,8 @@ export default function Form1099sPage() {
       )}
 
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex w-fit items-center gap-1 rounded-lg bg-muted p-1">
-          {([["vendors", "Vendors"], ["payees", `Bank payees to match (${report.unmatchedPayees.length})`]] as const).map(([id, label]) => (
+        <div className="flex w-fit max-w-full flex-wrap items-center gap-1 rounded-lg bg-muted p-1">
+          {([["vendors", "Vendors"], ["payees", `Bank payees to match (${report.unmatchedPayees.length})`], ["filing", "Filing"]] as const).map(([id, label]) => (
             <button
               key={id}
               type="button"
@@ -435,7 +436,15 @@ export default function Form1099sPage() {
         )}
       </div>
 
-      {tab === "vendors" ? (
+      {tab === "filing" ? (
+        <FilingTab
+          key={report.year}
+          year={report.year}
+          onW9={setW9VendorId}
+          onVendor={setDetailsId}
+          onMatchPayees={() => setTab("payees")}
+        />
+      ) : tab === "vendors" ? (
         <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
           <div className="overflow-x-auto">
             <Table>

@@ -20,8 +20,9 @@ app.set("trust proxy", Number.isInteger(trustProxyHops) && trustProxyHops >= 0 ?
 
 // Safety net for every res.json(): credentials and tax IDs stored in the database must never
 // reach a browser, even if a route forgets to strip them from a row it returns (vendor rows are
-// embedded in bills, expenses and register transactions). Tax IDs are only disclosed through
-// GET /api/vendors/:id/tax-id, which checks finance access.
+// embedded in bills, expenses and register transactions). Full tax IDs are disclosed in two places,
+// both requiring finance access and both written to the audit log: GET /api/vendors/:id/tax-id, and
+// POST /api/1099s/filing-sheet, which sends them as `tin` for typing into a filing service.
 const NEVER_SERIALIZE = new Set([
   "plaidAccessToken", "totpSecret", "zeffyWebhookSecret", "password",
   "taxId", "tax_id", "vendorTaxId",

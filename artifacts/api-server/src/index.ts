@@ -1459,7 +1459,26 @@ async function ensureSchema() {
        PRIMARY KEY (company_id, source, record_id, vendor_id)
      )`,
   );
-  for (const table of ["vendor_1099_settings", "payee_1099_rules", "payment_1099_exclusions"]) {
+  // The organization's details as printed on its 1099s: separate address parts and a contact
+  // person, which the organization record doesn't have.
+  await ensureAlter(
+    "filer_1099_details table",
+    `CREATE TABLE IF NOT EXISTS public.filer_1099_details (
+       company_id    TEXT PRIMARY KEY,
+       legal_name    TEXT,
+       ein           TEXT,
+       street        TEXT,
+       city          TEXT,
+       state         TEXT,
+       zip           TEXT,
+       contact_name  TEXT,
+       phone         TEXT,
+       email         TEXT,
+       updated_by    TEXT,
+       updated_at    TIMESTAMP NOT NULL DEFAULT NOW()
+     )`,
+  );
+  for (const table of ["vendor_1099_settings", "payee_1099_rules", "payment_1099_exclusions", "filer_1099_details"]) {
     await ensureAlter(`${table} row level security`, `ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`);
   }
 

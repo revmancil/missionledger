@@ -4,6 +4,17 @@ import { requireAuth, type AuthUser } from "../lib/auth";
 import { requireEnterprise, requireFinanceAccess } from "../lib/entitlements";
 import { logAudit } from "../lib/audit";
 import { maskStoredTaxId } from "../lib/taxId";
+import { decryptSecret } from "../lib/secretBox";
+import {
+  dueDate,
+  filerMissing,
+  filerProblem,
+  filingRecipients,
+  splitAddress,
+  type FilerDetails,
+  type FilingW9,
+  type StoredTin,
+} from "../lib/form1099Filing";
 import {
   buildReport,
   nameKey,
@@ -192,32 +203,41 @@ router.use((_req, res, next) => {
   next();
 });
 
+function readYear(raw: unknown): number {
+  const currentYear = new Date().getUTCFullYear();
+  // Through April, people opening this are almost always working on last year's forms.
+  const defaultYear = Math.max(FIRST_YEAR, new Date().getUTCMonth() < 4 ? currentYear - 1 : currentYear);
+  const year = raw === undefined ? defaultYear : Number(raw);
+  if (!Number.isInteger(year) || year < FIRST_YEAR || year > currentYear) {
+    throw new BadInput(`Choose a year from ${FIRST_YEAR} to ${currentYear}.`);
+  }
+  return year;
+}
+
+async function loadReport(companyId: string, year: number) {
+  const [vendors, payments, rules, exclusions] = await Promise.all([
+    loadVendors(companyId),
+    loadPayments(companyId, year),
+    pool.query(
+      `SELECT payee_key AS key, payee, vendor_id AS "vendorId" FROM payee_1099_rules WHERE company_id = $1 ORDER BY payee`,
+      [companyId],
+    ),
+    pool.query(
+      `SELECT source, record_id AS "recordId", vendor_id AS "vendorId", reason FROM payment_1099_exclusions WHERE company_id = $1`,
+      [companyId],
+    ),
+  ]);
+  const payeeRules = rules.rows as PayeeRuleInput[];
+  const report = buildReport(year, vendors.inputs, payments, payeeRules, exclusions.rows as ExclusionInput[]);
+  return { vendors, payeeRules, report };
+}
+
 router.get("/", requireAuth, requireFinanceAccess, requireEnterprise, async (req, res) => {
   try {
     const { companyId } = userOf(req);
     const currentYear = new Date().getUTCFullYear();
-    // Through April, people opening this are almost always working on last year's forms.
-    const defaultYear = Math.max(FIRST_YEAR, new Date().getUTCMonth() < 4 ? currentYear - 1 : currentYear);
-    const year = req.query.year === undefined ? defaultYear : Number(req.query.year);
-    if (!Number.isInteger(year) || year < FIRST_YEAR || year > currentYear) {
-      throw new BadInput(`Choose a year from ${FIRST_YEAR} to ${currentYear}.`);
-    }
-
-    const [vendors, payments, rules, exclusions] = await Promise.all([
-      loadVendors(companyId),
-      loadPayments(companyId, year),
-      pool.query(
-        `SELECT payee_key AS key, payee, vendor_id AS "vendorId" FROM payee_1099_rules WHERE company_id = $1 ORDER BY payee`,
-        [companyId],
-      ),
-      pool.query(
-        `SELECT source, record_id AS "recordId", vendor_id AS "vendorId", reason FROM payment_1099_exclusions WHERE company_id = $1`,
-        [companyId],
-      ),
-    ]);
-
-    const payeeRules = rules.rows as PayeeRuleInput[];
-    const report = buildReport(year, vendors.inputs, payments, payeeRules, exclusions.rows as ExclusionInput[]);
+    const year = readYear(req.query.year);
+    const { vendors, payeeRules, report } = await loadReport(companyId, year);
     const names = new Map(vendors.inputs.map((v) => [v.id, v.name]));
 
     const years: number[] = [];
@@ -345,6 +365,175 @@ router.delete("/payees", requireAuth, requireFinanceAccess, requireEnterprise, a
     res.json({ success: true });
   } catch (err) {
     fail(res, err, "payee undo");
+  }
+});
+
+const FILER_FIELDS: [keyof FilerDetails, string, number][] = [
+  ["legalName", "legal_name", 200],
+  ["ein", "ein", 20],
+  ["street", "street", 200],
+  ["city", "city", 100],
+  ["state", "state", 2],
+  ["zip", "zip", 10],
+  ["contactName", "contact_name", 200],
+  ["phone", "phone", 30],
+  ["email", "email", 200],
+];
+
+/** What has been saved for filing, or a starting point from the organization's own record. */
+async function loadFiler(companyId: string): Promise<{ filer: FilerDetails; saved: boolean }> {
+  const { rows } = await pool.query(
+    `SELECT ${FILER_FIELDS.map(([key, column]) => `${column} AS "${key}"`).join(", ")}
+       FROM filer_1099_details WHERE company_id = $1`,
+    [companyId],
+  );
+  if (rows[0]) {
+    const filer = Object.fromEntries(FILER_FIELDS.map(([key]) => [key, rows[0][key] ?? ""])) as unknown as FilerDetails;
+    return { filer, saved: true };
+  }
+  const { rows: company } = await pool.query(
+    `SELECT name, ein, address, phone, email FROM companies WHERE id = $1 LIMIT 1`,
+    [companyId],
+  );
+  const c = company[0] ?? {};
+  return {
+    saved: false,
+    filer: {
+      legalName: c.name ?? "",
+      ein: c.ein ?? "",
+      ...splitAddress(c.address),
+      contactName: "",
+      phone: c.phone ?? "",
+      email: c.email ?? "",
+    },
+  };
+}
+
+/** Everything the filing screen needs. Full tax IDs are included only when `reveal` is set. */
+async function loadFiling(companyId: string, year: number, reveal: boolean) {
+  const [{ report }, { filer, saved }, w9Rows, tinRows] = await Promise.all([
+    loadReport(companyId, year),
+    loadFiler(companyId),
+    pool.query(
+      `SELECT DISTINCT ON (vendor_id::text) vendor_id::text AS "vendorId", legal_name AS "legalName",
+              business_name AS "businessName", tin_type AS "tinType", street, city, state, zip
+         FROM vendor_w9s WHERE company_id = $1
+        ORDER BY vendor_id::text, created_at DESC, id DESC`,
+      [companyId],
+    ),
+    pool.query(
+      `SELECT id::text AS id, tax_id FROM vendors WHERE company_id = $1 AND tax_id IS NOT NULL AND tax_id <> ''`,
+      [companyId],
+    ),
+  ]);
+  const w9s = new Map<string, FilingW9>(w9Rows.rows.map((r) => [r.vendorId, r]));
+  const tins = new Map<string, StoredTin>(
+    tinRows.rows.map((r): [string, StoredTin] => {
+      try {
+        return [r.id, { kind: "value", value: decryptSecret(r.tax_id) }];
+      } catch (err) {
+        console.error("[1099] tax ID decrypt failed:", (err as Error).message);
+        return [r.id, { kind: "unreadable" }];
+      }
+    }),
+  );
+
+  const threshold = thresholdFor(year).dollars;
+  const unmatched = report.unmatchedPayees.filter((p) => p.total >= threshold);
+  return {
+    year,
+    dueDate: dueDate(year),
+    yearOpen: year >= new Date().getUTCFullYear(),
+    threshold,
+    filer,
+    filerSaved: saved,
+    filerMissing: filerMissing(filer),
+    recipients: filingRecipients(report.vendors, w9s, tins, reveal),
+    unmatched: { count: unmatched.length, total: unmatched.reduce((sum, p) => sum + Math.round(p.total * 100), 0) / 100 },
+  };
+}
+
+router.get("/filing", requireAuth, requireFinanceAccess, requireEnterprise, async (req, res) => {
+  try {
+    res.json(await loadFiling(userOf(req).companyId, readYear(req.query.year), false));
+  } catch (err) {
+    fail(res, err, "filing");
+  }
+});
+
+/** The organization's details as they should appear on its forms. Kept apart from the organization record. */
+router.put("/filer", requireAuth, requireFinanceAccess, requireEnterprise, async (req, res) => {
+  try {
+    const user = userOf(req);
+    const filer = Object.fromEntries(
+      FILER_FIELDS.map(([key, , max]) => {
+        const value = req.body?.[key] ?? "";
+        if (typeof value !== "string" || value.trim().length > max) {
+          throw new BadInput("Check the organization details: one of them isn't valid or is too long.");
+        }
+        return [key, value.trim()];
+      }),
+    ) as unknown as FilerDetails;
+    filer.state = filer.state.toUpperCase();
+    const problem = filerProblem(filer);
+    if (problem) throw new BadInput(problem);
+
+    const columns = FILER_FIELDS.map(([, column]) => column);
+    await pool.query(
+      `INSERT INTO filer_1099_details (company_id, ${columns.join(", ")}, updated_by)
+       VALUES (${Array.from({ length: columns.length + 2 }, (_, i) => `$${i + 1}`).join(", ")})
+       ON CONFLICT (company_id)
+       DO UPDATE SET ${columns.map((c) => `${c} = EXCLUDED.${c}`).join(", ")}, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+      [user.companyId, ...FILER_FIELDS.map(([key]) => filer[key]), user.email],
+    );
+    logAudit({
+      req,
+      companyId: user.companyId,
+      userId: user.id,
+      userEmail: user.email,
+      userName: user.name,
+      action: "UPDATE",
+      entityType: "COMPANY",
+      entityId: user.companyId,
+      description: "Saved the organization's 1099 filing details",
+    });
+    res.json({ success: true });
+  } catch (err) {
+    fail(res, err, "filer");
+  }
+});
+
+/**
+ * The sheet to type from: full SSNs and EINs for the forms that are ready. A POST so it is never
+ * cached or bookmarked, and every number shown is written to the audit log.
+ */
+router.post("/filing-sheet", requireAuth, requireFinanceAccess, requireEnterprise, async (req, res) => {
+  try {
+    const user = userOf(req);
+    const filing = await loadFiling(user.companyId, readYear(req.body?.year), true);
+    const ready = filing.recipients.filter((r) => r.problems.length === 0);
+    if (!ready.length) throw new BadInput("No forms are ready yet. Fix what's listed first.");
+    for (const r of ready) {
+      logAudit({
+        req,
+        companyId: user.companyId,
+        userId: user.id,
+        userEmail: user.email,
+        userName: user.name,
+        action: "VIEW_TAX_ID",
+        entityType: "VENDOR",
+        entityId: r.vendorId,
+        description: `Showed the tax ID for vendor "${r.vendorName}" on the ${filing.year} 1099 filing sheet`,
+      });
+    }
+    res.json({
+      ...filing,
+      recipients: ready,
+      // Names and reasons only, so the sheet says who it leaves off.
+      leftOut: filing.recipients.filter((r) => r.problems.length > 0).map((r) => ({ name: r.name, problems: r.problems })),
+    });
+  } catch (err) {
+    fail(res, err, "filing sheet");
   }
 });
 
