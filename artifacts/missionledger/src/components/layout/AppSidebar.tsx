@@ -5,7 +5,7 @@ import {
   Banknote, ClipboardList, RefreshCcw, Wand2, Scale, CalendarCheck,
   ChevronDown, ArrowLeftRight, Shield, AlertTriangle, CheckCircle2,
   CreditCard, PenLine, X, Heart, Target, SlidersHorizontal, Presentation, Users,
-  Receipt, FileText, FileCheck2, Upload,
+  Receipt, FileText, FileCheck2, HandCoins, Upload,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useEntitlements } from "@/hooks/use-entitlements";
@@ -27,7 +27,7 @@ import { givingNavLabel, giverDirectoryLabel } from "@/lib/org-terminology";
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 /** Pages that need the Enterprise plan and finance access. The API enforces the same rules. */
-const ENTERPRISE_FINANCE_PAGES = new Set(["/1099s", "/checks", "/import/quickbooks"]);
+const ENTERPRISE_FINANCE_PAGES = new Set(["/1099s", "/checks", "/import/quickbooks", "/payroll"]);
 
 const navGroups = [
   {
@@ -54,6 +54,7 @@ const navGroups = [
       { href: "/bills", label: "Bills", icon: FileText },
       { href: "/checks", label: "Checks", icon: Banknote },
       { href: "/expenses", label: "Expenses", icon: Receipt },
+      { href: "/payroll", label: "Payroll", icon: HandCoins },
       { href: "/1099s", label: "1099s", icon: FileCheck2 },
     ]
   },

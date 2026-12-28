@@ -16,6 +16,7 @@ import { generateGlEntries, voidGlEntries } from "../lib/gl";
 import { recomputeBankBalanceFromTransactions as recomputeBankBalance } from "../lib/bankBalance";
 import { getClosedUntil, isInClosedPeriod, closedUntilLabel } from "../lib/periodLock";
 import { releaseCheck, refreshBillStatus } from "../lib/checks";
+import { movePaycheck } from "../lib/paychecks";
 import { logAudit } from "../lib/audit";
 
 const router = Router();
@@ -31,7 +32,7 @@ const FIELDS = ["date", "payee", "amount", "words", "address", "memo"] as const;
 /** Inches a single field may be moved either way. */
 const FIELD_RANGE = 3;
 
-class CheckError extends Error {
+export class CheckError extends Error {
   constructor(message: string, readonly status = 400, readonly code?: string) {
     super(message);
   }
@@ -104,7 +105,7 @@ async function bankFor(companyId: string, bankAccountId: unknown) {
   return bank;
 }
 
-interface CheckLine {
+export interface CheckLine {
   chartAccountId: string;
   fundId: string | null;
   vendorId: string | null;
@@ -112,8 +113,12 @@ interface CheckLine {
   memo: string | null;
 }
 
-interface Draft {
+export interface Draft {
   payee: string;
+  /** What the register and books show, when it shouldn't be the name on the check (paychecks). */
+  registerPayee?: string;
+  /** Marks register rows that reports treat differently, such as "PAYROLL". */
+  lineKind?: string | null;
   vendorId: string | null;
   address: string | null;
   memo: string | null;
@@ -139,10 +144,10 @@ async function checkAccounts(companyId: string, bank: { glAccountId: string | nu
   }
 }
 
-type Trx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export type Trx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Takes the next numbers from the stock. Locks the settings row so two people can't share one. */
-async function takeNumbers(trx: Trx, companyId: string, bankAccountId: string, count: number): Promise<string[]> {
+export async function takeNumbers(trx: Trx, companyId: string, bankAccountId: string, count: number): Promise<string[]> {
   const found: any = await trx.execute(sql`
     SELECT next_number FROM check_settings
      WHERE company_id = ${companyId} AND bank_account_id = ${bankAccountId} FOR UPDATE`);
@@ -168,17 +173,16 @@ async function takeNumbers(trx: Trx, companyId: string, bankAccountId: string, c
   return numbers;
 }
 
-/** The register row, its split lines and the record of what gets printed. */
-async function insertCheck(
+/** The register row and its split lines, with or without a check number. */
+export async function insertRegisterPayment(
   trx: Trx,
-  user: AuthUser,
+  companyId: string,
   bankAccountId: string,
   date: string,
-  number: string,
+  number: string | null,
   draft: Draft,
-  replacesId: string | null = null,
-): Promise<{ checkId: string; transactionId: string }> {
-  const companyId = user.companyId;
+): Promise<string> {
+  const registerPayee = draft.registerPayee ?? draft.payee;
   const isSplit = draft.lines.length > 1;
   const funds = new Set(draft.lines.map((l) => l.fundId));
   const when = new Date(`${date}T12:00:00.000Z`);
@@ -188,8 +192,9 @@ async function insertCheck(
       companyId,
       bankAccountId,
       date: when,
-      payee: draft.payee,
+      payee: registerPayee,
       vendorId: draft.vendorId,
+      importLineKind: draft.lineKind ?? null,
       amount: draft.amount,
       type: "DEBIT",
       status: "UNCLEARED",
@@ -197,10 +202,10 @@ async function insertCheck(
       isSplit,
       memo: draft.memo,
       checkNumber: number,
-      checkWrittenDate: date,
+      checkWrittenDate: number ? date : null,
       fundId: funds.size === 1 ? draft.lines[0]!.fundId : null,
       isVoid: false,
-      transactionFingerprint: `${draft.amount.toFixed(2)}_${date}_${draft.payee.toLowerCase().replace(/\s+/g, " ")}`,
+      transactionFingerprint: `${draft.amount.toFixed(2)}_${date}_${registerPayee.toLowerCase().replace(/\s+/g, " ")}`,
     })
     .returning();
   if (isSplit) {
@@ -218,15 +223,30 @@ async function insertCheck(
       });
     }
   }
+  return row.id;
+}
+
+/** The register entry and the record of what gets printed. */
+export async function insertCheck(
+  trx: Trx,
+  user: AuthUser,
+  bankAccountId: string,
+  date: string,
+  number: string,
+  draft: Draft,
+  replacesId: string | null = null,
+): Promise<{ checkId: string; transactionId: string }> {
+  const companyId = user.companyId;
+  const transactionId = await insertRegisterPayment(trx, companyId, bankAccountId, date, number, draft);
   const checkId = crypto.randomUUID();
   await trx.execute(sql`
     INSERT INTO printed_checks
       (id, company_id, bank_account_id, transaction_id, check_number, check_date, payee, address,
        amount, memo, stub, replaces_id, created_by)
     VALUES
-      (${checkId}, ${companyId}, ${bankAccountId}, ${String(row.id)}, ${number}, ${date}, ${draft.payee},
+      (${checkId}, ${companyId}, ${bankAccountId}, ${String(transactionId)}, ${number}, ${date}, ${draft.payee},
        ${draft.address}, ${draft.amount}, ${draft.memo}, ${JSON.stringify(draft.stub)}::jsonb, ${replacesId}, ${user.id})`);
-  return { checkId, transactionId: row.id };
+  return { checkId, transactionId };
 }
 
 /** Posts the new rows to the books and updates the balance, once they are safely saved. */
@@ -621,6 +641,8 @@ router.post("/:id/reissue", ...write, async (req, res) => {
     await checkAccounts(companyId, bank, lines);
     const draft: Draft = {
       payee: check.payee,
+      registerPayee: tx.payee,
+      lineKind: tx.importLineKind,
       vendorId: tx.vendorId ?? null,
       address: check.address,
       memo: check.memo,
@@ -641,6 +663,8 @@ router.post("/:id/reissue", ...write, async (req, res) => {
         UPDATE printed_checks SET status = 'VOID', voided_by = ${user.id}, voided_at = NOW()
          WHERE id = ${check.id} AND company_id = ${companyId}`);
       const created = await insertCheck(trx, user, bank.id, date, number!, draft, check.id);
+      // A paycheck now belongs to the replacement.
+      await movePaycheck(trx, companyId, String(tx.id), String(created.transactionId));
       // The bills stay paid; their payments now belong to the replacement check.
       await trx
         .update(billPayments)

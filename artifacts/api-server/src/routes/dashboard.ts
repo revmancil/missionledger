@@ -117,8 +117,9 @@ router.get("/", requireAuth, async (req, res) => {
       if (!txIds.has(s.transactionId)) continue;
       const parentTx = activeTx.find((t) => t.id === s.transactionId);
       if (!parentTx || parentTx.type !== "DEBIT") continue;
-      if (s.chartAccountId) {
-        spendMap[s.chartAccountId] = (spendMap[s.chartAccountId] ?? 0) + Math.abs(s.amount);
+      // A negative line is money withheld from the payment, not spending.
+      if (s.chartAccountId && s.amount > 0) {
+        spendMap[s.chartAccountId] = (spendMap[s.chartAccountId] ?? 0) + s.amount;
       }
     }
 
@@ -223,8 +224,9 @@ router.get("/", requireAuth, async (req, res) => {
       if (!parentTx) continue;
       const d = parentTx.date instanceof Date ? parentTx.date : new Date(parentTx.date);
       if (parentTx.type !== "DEBIT" || d < ytdStart) continue;
-      if (s.chartAccountId) {
-        ytdSpendMap[s.chartAccountId] = (ytdSpendMap[s.chartAccountId] ?? 0) + Math.abs(s.amount);
+      // A negative line is money withheld from the payment, not spending.
+      if (s.chartAccountId && s.amount > 0) {
+        ytdSpendMap[s.chartAccountId] = (ytdSpendMap[s.chartAccountId] ?? 0) + s.amount;
       }
     }
 
@@ -344,8 +346,9 @@ router.get("/spending-by-category", requireAuth, async (req, res) => {
       if (!txIds.has(s.transactionId)) continue;
       const parentTx = activeTx.find((t) => t.id === s.transactionId);
       if (!parentTx || parentTx.type !== "DEBIT") continue;
-      if (s.chartAccountId) {
-        spendMap[s.chartAccountId] = (spendMap[s.chartAccountId] ?? 0) + Math.abs(s.amount);
+      // A negative line is money withheld from the payment, not spending.
+      if (s.chartAccountId && s.amount > 0) {
+        spendMap[s.chartAccountId] = (spendMap[s.chartAccountId] ?? 0) + s.amount;
       }
     }
 

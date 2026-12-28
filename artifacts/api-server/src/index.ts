@@ -1546,6 +1546,53 @@ async function ensureSchema() {
     await ensureAlter(`${table} row level security`, `ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`);
   }
 
+  // Payroll. Staff details and each paycheck's figures; SSNs and bank numbers are encrypted.
+  // Editing and voiding register rows look in payroll_checks, so these are required.
+  await ensureAlterThrow(
+    "payroll_settings table",
+    `CREATE TABLE IF NOT EXISTS public.payroll_settings (
+       company_id TEXT PRIMARY KEY,
+       data       JSONB NOT NULL DEFAULT '{}'::jsonb
+     )`,
+  );
+  await ensureAlterThrow(
+    "payroll_employees table",
+    `CREATE TABLE IF NOT EXISTS public.payroll_employees (
+       id          TEXT PRIMARY KEY,
+       company_id  TEXT NOT NULL,
+       profile     JSONB NOT NULL,
+       ssn         TEXT,
+       bank_routing TEXT,
+       bank_account TEXT,
+       active      BOOLEAN NOT NULL DEFAULT TRUE,
+       created_at  TIMESTAMP NOT NULL DEFAULT NOW()
+     )`,
+  );
+  await ensureAlterThrow(
+    "payroll_checks table",
+    `CREATE TABLE IF NOT EXISTS public.payroll_checks (
+       id             TEXT PRIMARY KEY,
+       company_id     TEXT NOT NULL,
+       run_id         TEXT NOT NULL,
+       employee_id    TEXT NOT NULL,
+       employee_name  TEXT NOT NULL,
+       pay_date       DATE NOT NULL,
+       period_start   DATE NOT NULL,
+       period_end     DATE NOT NULL,
+       amounts        JSONB NOT NULL,
+       transaction_id TEXT NOT NULL,
+       created_by     TEXT,
+       created_at     TIMESTAMP NOT NULL DEFAULT NOW()
+     )`,
+  );
+  await ensureAlterThrow(
+    "payroll_checks lookup",
+    `CREATE INDEX IF NOT EXISTS payroll_checks_register_idx ON public.payroll_checks (company_id, transaction_id)`,
+  );
+  for (const table of ["payroll_settings", "payroll_employees", "payroll_checks"]) {
+    await ensureAlter(`${table} row level security`, `ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`);
+  }
+
   // QuickBooks import. A batch is one confirmed import step; its items are what it created, so
   // the step can be undone. The map remembers which MissionLedger account each QuickBooks
   // account was matched or created as, for when the history is imported.

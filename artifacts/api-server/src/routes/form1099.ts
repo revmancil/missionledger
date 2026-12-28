@@ -132,7 +132,8 @@ async function loadPayments(companyId: string, year: number): Promise<PaymentInp
         AND ${counted} >= $2 AND ${counted} < $3
         AND t.transaction_type::text = 'DEBIT'
         AND t.is_void = FALSE AND t.transaction_status::text <> 'VOID'
-        AND t.transfer_pair_transaction_id IS NULL AND t.exclude_from_gl = FALSE`,
+        AND t.transfer_pair_transaction_id IS NULL AND t.exclude_from_gl = FALSE
+        AND t.import_line_kind IS DISTINCT FROM 'PAYROLL'`,
     range,
   );
   const expenseRows = pool.query(

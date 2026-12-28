@@ -23,6 +23,7 @@ import { getClosedUntil, isInClosedPeriod, closedUntilLabel } from "../lib/perio
 import {
   checkNumberFromText, normalizeCheckNumber, matchRegisterChecks, markChecksCleared, writtenCheckFor, releaseCheck,
 } from "../lib/checks";
+import { isPaycheck } from "../lib/paychecks";
 import { stringifyJsonForApi } from "../lib/jsonSafe";
 import { listTransactionRowsForCompany, loadSplitRowsByTransactionIds } from "../lib/transactionList";
 import { recomputeBankBalanceFromTransactions as recomputeBankBalance } from "../lib/bankBalance";
@@ -907,6 +908,14 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
     if (!existing) return void res.status(404).json({ error: "Not found" });
     if (existing.isVoid) return void res.status(400).json({ error: "Cannot edit a voided transaction" });
 
+    // A paycheck's amounts also feed tax totals. Marking it cleared uses PATCH /:id/status.
+    if (await isPaycheck(companyId, existing.id)) {
+      return void res.status(409).json({
+        error: "This is a paycheck, so it can't be edited. To change it, void it on the Payroll page and pay it again.",
+        code: "PAYCHECK",
+      });
+    }
+
     // What was printed on a check can't drift from what the books say was paid.
     const written = await writtenCheckFor(companyId, existing.id);
     if (written) {
@@ -1105,7 +1114,7 @@ router.delete("/:id", requireAuth, requireAdmin, async (req, res) => {
     }
 
     const written = await writtenCheckFor(companyId, existing.id);
-    if (written) {
+    if (written || (await isPaycheck(companyId, existing.id))) {
       if ((req as any).user.financeAccess !== true) {
         return void res.status(403).json({ error: "Voiding a check requires finance access." });
       }
