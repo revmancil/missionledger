@@ -26,7 +26,7 @@ export function zelleName(description: string): string | null {
   const state = rest.match(new RegExp(`\\s+(${US_STATES})$`));
   if (state) rest = rest.slice(0, state.index);
   rest = rest
-    .replace(/^[\s:*-]*(?:(?:money|payment|transfer|credit)\s+)*(?:received\s+)?(?:from\s+)?/i, "")
+    .replace(/^[\s:*-]*(?:(?:money|payment|transfer|credit|deposit)\b\s*)*(?:received\b\s*)?(?:from\b\s*)?/i, "")
     // Confirmation codes and reference numbers after the name.
     .replace(/\s+(?:conf(?:irmation)?|ref(?:erence)?|id)\b.*$/i, "")
     .replace(/\S*\d\S*/g, "");
