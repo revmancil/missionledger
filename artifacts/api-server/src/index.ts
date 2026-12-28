@@ -1533,6 +1533,50 @@ async function ensureSchema() {
        ADD COLUMN IF NOT EXISTS check_written_date DATE,
        ADD COLUMN IF NOT EXISTS import_line_kind TEXT`,
   );
+
+  // Phase 6: payroll from Gusto. Tokens are stored encrypted; no pay details are kept.
+  await ensureAlterThrow(
+    "gusto_connections table",
+    `CREATE TABLE IF NOT EXISTS public.gusto_connections (
+      company_id          TEXT PRIMARY KEY,
+      gusto_company_uuid  TEXT,
+      gusto_company_name  TEXT,
+      access_token        TEXT,
+      refresh_token       TEXT,
+      token_expires_at    TIMESTAMPTZ,
+      post_from           DATE,
+      fund_id             TEXT,
+      connected_by        TEXT,
+      connected_at        TIMESTAMPTZ,
+      oauth_state         TEXT,
+      oauth_state_expires TIMESTAMPTZ
+    )`,
+  );
+  await ensureAlter("gusto_connections row level security", `ALTER TABLE public.gusto_connections ENABLE ROW LEVEL SECURITY`);
+  await ensureAlterThrow(
+    "gusto_account_map table",
+    `CREATE TABLE IF NOT EXISTS public.gusto_account_map (
+      company_id TEXT NOT NULL,
+      line_key   TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      PRIMARY KEY (company_id, line_key)
+    )`,
+  );
+  await ensureAlter("gusto_account_map row level security", `ALTER TABLE public.gusto_account_map ENABLE ROW LEVEL SECURITY`);
+  await ensureAlterThrow(
+    "gusto_payroll_posts table",
+    `CREATE TABLE IF NOT EXISTS public.gusto_payroll_posts (
+      id               TEXT PRIMARY KEY,
+      company_id       TEXT NOT NULL,
+      payroll_uuid     TEXT NOT NULL,
+      journal_entry_id TEXT,
+      check_date       DATE,
+      posted_by        TEXT,
+      posted_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (company_id, payroll_uuid)
+    )`,
+  );
+  await ensureAlter("gusto_payroll_posts row level security", `ALTER TABLE public.gusto_payroll_posts ENABLE ROW LEVEL SECURITY`);
 }
 
 async function main() {

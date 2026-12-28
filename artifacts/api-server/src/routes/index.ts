@@ -39,6 +39,7 @@ import entitlementsRouter from "./entitlements";
 import w9sRouter from "./w9s";
 import form1099Router from "./form1099";
 import qboImportRouter from "./qbo-import";
+import gustoRouter from "./gusto";
 import { authLimiter } from "../lib/rateLimiters";
 
 const router: IRouter = Router();
@@ -99,5 +100,6 @@ router.use("/entitlements", entitlementsRouter);
 router.use("/w9s", w9sRouter);
 router.use("/1099s", form1099Router);
 router.use("/qbo-import", qboImportRouter);
+router.use("/gusto", gustoRouter);
 
 export default router;

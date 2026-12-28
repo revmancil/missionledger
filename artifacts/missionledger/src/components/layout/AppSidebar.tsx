@@ -1,11 +1,11 @@
 import { Link, useLocation } from "wouter";
 import {
-  LayoutDashboard, Wallet, BookOpen, Building2,
+  LayoutDashboard, BookOpen, Building2,
   HandHeart, LogOut, BarChart3, Building,
   Banknote, ClipboardList, RefreshCcw, Wand2, Scale, CalendarCheck,
   ChevronDown, ArrowLeftRight, Shield, AlertTriangle, CheckCircle2,
   CreditCard, PenLine, X, Heart, Target, SlidersHorizontal, Presentation, Users,
-  Receipt, FileText, FileCheck2, Upload,
+  Receipt, FileText, FileCheck2, Wallet, Upload,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useEntitlements } from "@/hooks/use-entitlements";
@@ -27,7 +27,7 @@ import { givingNavLabel, giverDirectoryLabel } from "@/lib/org-terminology";
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 /** Pages that need the Enterprise plan and finance access. The API enforces the same rules. */
-const ENTERPRISE_FINANCE_PAGES = new Set(["/1099s", "/import/quickbooks"]);
+const ENTERPRISE_FINANCE_PAGES = new Set(["/1099s", "/import/quickbooks", "/payroll"]);
 
 const navGroups = [
   {
@@ -53,6 +53,7 @@ const navGroups = [
     items: [
       { href: "/bills", label: "Bills", icon: FileText },
       { href: "/expenses", label: "Expenses", icon: Receipt },
+      { href: "/payroll", label: "Payroll", icon: Wallet },
       { href: "/1099s", label: "1099s", icon: FileCheck2 },
     ]
   },
