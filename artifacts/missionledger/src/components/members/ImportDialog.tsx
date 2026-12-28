@@ -7,7 +7,7 @@ import { memberApi, STATUS_LABELS, type Status } from "./api";
 
 interface Preview {
   counts: { new: number; update: number; skip: number };
-  rows: { line: number; name: string; status: Status; household: string | null; action: "NEW" | "UPDATE" | "SKIP"; note: string }[];
+  rows: { line: number; name: string; status: Status; inactive: boolean; household: string | null; action: "NEW" | "UPDATE" | "SKIP"; note: string }[];
 }
 interface Batch { id: string; fileName: string; createdAt: string; undoneAt: string | null; summary: { new: number; update: number } }
 
@@ -100,7 +100,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
                   {preview.rows.slice(0, 500).map((r) => (
                     <tr key={r.line} className="border-t border-border/60">
                       <td className="p-2">{r.name}</td>
-                      <td className="p-2">{STATUS_LABELS[r.status]}</td>
+                      <td className="p-2">{STATUS_LABELS[r.status]}{r.inactive ? " (inactive)" : ""}</td>
                       <td className="p-2">{r.household ?? "—"}</td>
                       <td className="p-2">{ACTIONS[r.action]}{r.note && <div className="text-xs text-amber-700">{r.note}</div>}</td>
                     </tr>

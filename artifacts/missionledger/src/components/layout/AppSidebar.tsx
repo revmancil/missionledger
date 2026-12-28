@@ -5,7 +5,7 @@ import {
   Banknote, ClipboardList, RefreshCcw, Wand2, Scale, CalendarCheck,
   ChevronDown, ArrowLeftRight, Shield, AlertTriangle, CheckCircle2,
   CreditCard, PenLine, X, Heart, Target, SlidersHorizontal, Presentation, Users,
-  Receipt, FileText, FileCheck2, Upload, Contact,
+  Receipt, FileText, FileCheck2, Upload, Contact, PieChart,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useEntitlements } from "@/hooks/use-entitlements";
@@ -43,6 +43,7 @@ const navGroups = [
   {
     label: "People",
     items: [
+      { href: "/membership", label: "Membership Overview", icon: PieChart },
       { href: "/members", label: "Members", icon: Contact },
     ]
   },
@@ -113,6 +114,7 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
     "/donor-giving",
     "/donor-directory",
     "/vendors",
+    "/membership",
   ]);
 
   const handleSwitchOrg = async (companyId: string) => {
@@ -260,6 +262,8 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
               .filter((item) => !isBoardRole || boardAllowed.has(item.href))
               .filter((item) => !ENTERPRISE_FINANCE_PAGES.has(item.href) || (enterprise && financeAccess))
               .filter((item) => item.href !== "/members" || (enterprise && memberAccess))
+              // Counts only, so the pastor and board see it without member access.
+              .filter((item) => item.href !== "/membership" || (enterprise && (memberAccess || user?.role === "PASTOR" || isBoardRole)))
               // Members replaces the directory, and pledges name who gave.
               .filter((item) => item.href !== "/donor-directory" || !enterprise || (!memberAccess && !hidesGivers))
               .filter((item) => item.href !== "/pledges" || !hidesGivers),

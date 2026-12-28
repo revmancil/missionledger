@@ -51,6 +51,40 @@ function requirePastoralAccess(req: Request<any>, res: Response, next: NextFunct
   next();
 }
 
+/** Counts only, so the pastor and board can have them without seeing anyone's record. */
+function requireOverviewAccess(req: Request<any>, res: Response, next: NextFunction): void {
+  const user = (req as any).user;
+  if (user?.memberAccess !== true && user?.role !== "PASTOR" && user?.role !== "OFFICER") {
+    res.status(403).json({ error: "MEMBER_ACCESS_REQUIRED", message: "The membership overview is for the pastor, the board and people with member access." });
+    return;
+  }
+  next();
+}
+
+// Ahead of the member-access rule below, which would shut out the pastor and board.
+router.get("/overview", requireAuth, requireEnterprise, requireOverviewAccess, async (req, res) => {
+  try {
+    const active = "member_status = 'MEMBER' AND is_active";
+    const adult = `${active} AND (birth_date <= CURRENT_DATE - INTERVAL '18 years' OR (birth_date IS NULL AND household_role IN ('HEAD', 'SPOUSE')))`;
+    const child = `${active} AND (birth_date > CURRENT_DATE - INTERVAL '18 years' OR (birth_date IS NULL AND household_role = 'CHILD'))`;
+    const count = (where: string, what = "*") => `COUNT(${what}) FILTER (WHERE ${where})::int`;
+    const { rows } = await pool.query(
+      `SELECT ${count(active)} AS "activeMembers",
+              ${count("member_status = 'MEMBER' AND NOT is_active")} AS "inactiveMembers",
+              ${count(active, "DISTINCT household_id")} AS families,
+              ${count(`${active} AND household_id IS NULL`)} AS "membersWithoutFamily",
+              ${count(adult)} AS adults,
+              ${count(child)} AS children,
+              ${count("member_status = 'VISITOR' AND is_active")} AS visitors,
+              ${count("member_status = 'FORMER'")} AS "formerMembers"
+         FROM donors WHERE company_id = $1`,
+      [(req as any).user.companyId],
+    );
+    const counts = rows[0];
+    res.json({ ...counts, ageNotRecorded: counts.activeMembers - counts.adults - counts.children });
+  } catch (err) { fail(res, err, "overview"); }
+});
+
 router.use(requireAuth, requireEnterprise, requireMemberAccess);
 
 const userOf = (req: Request<any>) => (req as any).user as {
@@ -346,7 +380,8 @@ router.post("/import/preview", async (req, res) => {
       columns,
       counts: countDecisions(decisions),
       rows: decisions.map((d) => ({
-        line: d.row.line, name: d.row.name, status: d.row.status, household: d.row.household, action: d.action,
+        line: d.row.line, name: d.row.name, status: d.row.status, inactive: d.row.inactive,
+        household: d.row.household, action: d.action,
         note: [d.action === "SKIP" ? d.reason : null, d.action === "NEW" && d.sameName ? "Shares a name with someone else" : null, ...d.row.warnings]
           .filter(Boolean).join(". "),
       })),
@@ -423,9 +458,9 @@ router.post("/import/commit", async (req, res) => {
           const id = crypto.randomUUID();
           const values = FILLABLE.map(([, value]) => value(row));
           await client.query(
-            `INSERT INTO donors (id, company_id, name, member_status, household_id, ${FILLABLE.map(([c]) => c).join(", ")})
-             VALUES ($1, $2, $3, $4, $5, ${FILLABLE.map((_, i) => `$${i + 6}`).join(", ")})`,
-            [id, companyId, row.name, row.status, householdId, ...values],
+            `INSERT INTO donors (id, company_id, name, member_status, household_id, is_active, ${FILLABLE.map(([c]) => c).join(", ")})
+             VALUES ($1, $2, $3, $4, $5, $6, ${FILLABLE.map((_, i) => `$${i + 7}`).join(", ")})`,
+            [id, companyId, row.name, row.status, householdId, !row.inactive, ...values],
           );
           await item("PERSON_CREATED", id);
           await joinGroups(id, row.groups);
@@ -444,7 +479,11 @@ router.post("/import/commit", async (req, res) => {
           if (next && !current[column]) filled[column] = { from: null, to: next };
         }
         if (householdId && !person.householdId) filled.household_id = { from: null, to: householdId };
-        if (person.status === "GIVER" && row.status !== "GIVER") filled.member_status = { from: "GIVER", to: row.status };
+        if (person.status === "GIVER" && row.status !== "GIVER") {
+          filled.member_status = { from: "GIVER", to: row.status };
+          // Someone known only as a giver has no standing on file yet, so the list decides it.
+          if (row.inactive && person.isActive) filled.is_active = { from: "true", to: "false" };
+        }
         const columns = Object.keys(filled);
         if (columns.length) {
           await client.query(
@@ -497,7 +536,7 @@ router.post("/imports/:batchId/undo", async (req, res) => {
       // Put back the blanks, but leave anything someone has changed since.
       for (const update of of("PERSON_UPDATED")) {
         for (const [column, change] of Object.entries(update.previous as Record<string, { from: string | null; to: string }>)) {
-          if (![...FILLABLE.map(([c]) => c), "household_id", "member_status"].includes(column)) continue;
+          if (![...FILLABLE.map(([c]) => c), "household_id", "member_status", "is_active"].includes(column)) continue;
           await client.query(
             `UPDATE donors SET ${column} = $3, updated_at = NOW() WHERE company_id = $1 AND id::text = $2 AND ${column}::text = $4`,
             [companyId, update.id, change.from, change.to],

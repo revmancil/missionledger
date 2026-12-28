@@ -40,6 +40,8 @@ export interface ImportRow {
   phone: string | null;
   address: string | null;
   status: Status;
+  /** Listed as inactive: still on the roll, not attending. */
+  inactive: boolean;
   household: string | null;
   householdRole: HouseholdRole | null;
   birthDate: string | null;
@@ -70,7 +72,7 @@ export function readStatus(value: string): Status {
   const v = value.toLowerCase();
   if (/non[\s-]*member/.test(v)) return "GIVER";
   if (/visit|guest|prospect/.test(v)) return "VISITOR";
-  if (/former|inactive|transfer|deceased|removed/.test(v)) return "FORMER";
+  if (/former|transfer|deceased|removed/.test(v)) return "FORMER";
   if (/member|active/.test(v)) return "MEMBER";
   if (/giver|donor|friend/.test(v)) return "GIVER";
   return "MEMBER";
@@ -113,6 +115,7 @@ export function parseMemberList(table: Table): { rows: ImportRow[]; columns: str
       phone: at("phone").slice(0, 50) || null,
       address: address.slice(0, 500) || null,
       status: readStatus(at("status")),
+      inactive: /inactive/i.test(at("status")),
       household: at("household").slice(0, 200) || null,
       householdRole: readRole(at("role")),
       birthDate: date("birthDate", "Birthday"),
