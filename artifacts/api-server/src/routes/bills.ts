@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db, bills, billPayments, vendors } from "@workspace/db";
-import { eq, and, desc, sum } from "drizzle-orm";
+import { eq, and, desc, sum, isNotNull } from "drizzle-orm";
 import { requireAuth, requireAdmin } from "../lib/auth";
 import { foreignIdError } from "../lib/ownership";
 import { postSimpleJournalEntry, voidPostedJournalEntry } from "../lib/postJournalEntry";
@@ -75,6 +75,13 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
       return void res.status(400).json({ error: "An expense account is required so the bill can post to the general ledger when paid." });
     }
 
+    if (status === "VOID") {
+      const paidByCheck = await db.select({ id: billPayments.id }).from(billPayments)
+        .where(and(eq(billPayments.billId, req.params.id), eq(billPayments.companyId, companyId), isNotNull(billPayments.transactionId)))
+        .limit(1);
+      if (paidByCheck.length) return void res.status(409).json({ error: "This bill was paid by check. Void the check first." });
+    }
+
     const [updated] = await db.update(bills).set({
       vendorId: vendorId || null,
       description,
@@ -105,9 +112,13 @@ router.delete("/:id", requireAuth, requireAdmin, async (req, res) => {
       .limit(1);
     if (!bill) return void res.status(404).json({ error: "Not found" });
 
-    const paymentsToRemove = await db.select({ journalEntryId: billPayments.journalEntryId })
+    const paymentsToRemove = await db.select({ journalEntryId: billPayments.journalEntryId, transactionId: billPayments.transactionId })
       .from(billPayments)
       .where(and(eq(billPayments.billId, bill.id), eq(billPayments.companyId, companyId)));
+    // The check has already gone out, so the bill it paid has to stay until the check is voided.
+    if (paymentsToRemove.some((p) => p.transactionId)) {
+      return void res.status(409).json({ error: "This bill was paid by check. Void the check first." });
+    }
     for (const p of paymentsToRemove) {
       if (p.journalEntryId) await voidPostedJournalEntry(p.journalEntryId, companyId);
     }

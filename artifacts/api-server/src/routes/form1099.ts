@@ -151,6 +151,8 @@ async function loadPayments(companyId: string, year: number): Promise<PaymentInp
        LEFT JOIN journal_entries j ON j.id::text = p.journal_entry_id::text AND j.company_id::text = p.company_id::text
       WHERE p.company_id = $1
         AND p.date >= $2 AND p.date < $3
+        -- A bill paid by check is already counted from the register.
+        AND p.transaction_id IS NULL
         AND b.status::text <> 'VOID'
         AND (j.id IS NULL OR j.status::text <> 'VOID')`,
     range,

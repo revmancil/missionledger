@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import {
   db, pool, transactions, transactionSplits, chartOfAccounts, accounts,
-  bankAccounts, funds, vendors, companies, journalEntryLines, donations,
+  bankAccounts, funds, vendors, journalEntryLines, donations,
   glEntries, journalEntries,
 } from "@workspace/db";
 import { eq, and, inArray, sql, ne } from "drizzle-orm";
@@ -18,31 +18,16 @@ import {
   type StatementImportRow,
 } from "../lib/statementCsv";
 import { parseTransactionsFromPdfText } from "../lib/statementPdf";
-import { toIsoStringOrNull, asDate } from "../lib/safeIso";
+import { toIsoStringOrNull } from "../lib/safeIso";
+import { getClosedUntil, isInClosedPeriod, closedUntilLabel } from "../lib/periodLock";
+import {
+  checkNumberFromText, normalizeCheckNumber, matchRegisterChecks, markChecksCleared, writtenCheckFor, releaseCheck,
+} from "../lib/checks";
 import { stringifyJsonForApi } from "../lib/jsonSafe";
 import { listTransactionRowsForCompany, loadSplitRowsByTransactionIds } from "../lib/transactionList";
 import { recomputeBankBalanceFromTransactions as recomputeBankBalance } from "../lib/bankBalance";
 
 const gzipAsync = promisify(gzip);
-
-async function getClosedUntil(companyId: string): Promise<Date | null> {
-  const [co] = await db.select({ closedUntil: companies.closedUntil }).from(companies).where(eq(companies.id, companyId));
-  return asDate(co?.closedUntil);
-}
-
-function isInClosedPeriod(txDate: unknown, closedUntil: unknown): boolean {
-  const cu = asDate(closedUntil);
-  if (!cu) return false;
-  const d = asDate(txDate);
-  if (!d) return false;
-  return d <= cu;
-}
-
-/** Period-lock error line; closedUntil may be string from DB in some code paths. */
-function closedUntilLabel(closedUntil: unknown): string {
-  const d = asDate(closedUntil);
-  return d ? d.toISOString().slice(0, 10) : "(unknown)";
-}
 
 const router = Router();
 
@@ -205,6 +190,9 @@ async function commitStatementImportRows(
   imported: number;
   skippedDuplicates: number;
   skippedLockedPeriod: number;
+  /** Lines that are checks already in the register, marked cleared instead of added. */
+  matchedChecks: number;
+  warnings: string[];
   parseErrors: string[];
   parseErrorsTruncated: boolean;
   message?: string;
@@ -230,9 +218,11 @@ async function commitStatementImportRows(
     payee: string;
     amount: number;
     type: "DEBIT" | "CREDIT";
+    checkNumber: string | null;
     fingerprint: string;
   }> = [];
 
+  const usable: StatementImportRow[] = [];
   for (const r of rows) {
     if (isInClosedPeriod(r.date, closedUntil)) {
       skippedLockedPeriod++;
@@ -242,13 +232,24 @@ async function commitStatementImportRows(
       skippedDuplicates++;
       continue;
     }
+    const number = r.type === "DEBIT" ? normalizeCheckNumber(r.checkNumber) ?? checkNumberFromText(r.payee) : null;
+    usable.push({ ...r, checkNumber: number });
+  }
+
+  const found = await matchRegisterChecks(companyId, bankAccountId, usable.map((r) => ({ ...r, checkNumber: r.checkNumber ?? null })));
+  await markChecksCleared(companyId, [...found.matches.values()]);
+  const matchedChecks = found.matches.size;
+  const warnings = found.warnings.slice(0, 20);
+
+  for (const [index, r] of usable.entries()) {
+    if (found.matches.has(index)) continue;
     const fingerprint = buildFingerprint(r.amount, r.date, r.payee);
     if (!keepRepeats && batchSeen.has(fingerprint)) {
       skippedDuplicates++;
       continue;
     }
     batchSeen.add(fingerprint);
-    candidates.push({ ...r, fingerprint });
+    candidates.push({ ...r, checkNumber: r.checkNumber ?? null, fingerprint });
   }
 
   let finalRows = candidates;
@@ -289,9 +290,13 @@ async function commitStatementImportRows(
       imported: 0,
       skippedDuplicates,
       skippedLockedPeriod,
+      matchedChecks,
+      warnings,
       parseErrors: parseErrors.slice(0, 40),
       parseErrorsTruncated: parseErrors.length > 40,
-      message: "No new transactions to import (duplicates, locked period, or empty).",
+      message: matchedChecks
+        ? `Marked ${matchedChecks} check(s) already in the register as cleared. Nothing new to add.`
+        : "No new transactions to import (duplicates, locked period, or empty).",
     };
   }
 
@@ -307,6 +312,7 @@ async function commitStatementImportRows(
         type: r.type,
         status: "UNCLEARED" as const,
         isSplit: false,
+        checkNumber: r.checkNumber,
         transactionFingerprint: r.fingerprint,
         isVoid: false,
       })),
@@ -338,6 +344,8 @@ async function commitStatementImportRows(
     imported: inserted.length,
     skippedDuplicates,
     skippedLockedPeriod,
+    matchedChecks,
+    warnings,
     parseErrors: parseErrors.slice(0, 40),
     parseErrorsTruncated: parseErrors.length > 40,
   };
@@ -899,6 +907,25 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
     if (!existing) return void res.status(404).json({ error: "Not found" });
     if (existing.isVoid) return void res.status(400).json({ error: "Cannot edit a voided transaction" });
 
+    // What was printed on a check can't drift from what the books say was paid.
+    const written = await writtenCheckFor(companyId, existing.id);
+    if (written) {
+      const changed =
+        (date !== undefined && String(date).slice(0, 10) !== formatTxIso(existing.date).slice(0, 10)) ||
+        (payee !== undefined && String(payee).trim() !== existing.payee) ||
+        (amount !== undefined && Math.round(parseFloat(amount) * 100) !== Math.round(existing.amount * 100)) ||
+        (type !== undefined && type !== existing.type) ||
+        (checkNumber !== undefined && normalizeCheckNumber(checkNumber) !== normalizeCheckNumber(existing.checkNumber)) ||
+        (bankAccountId !== undefined && bankAccountId !== existing.bankAccountId) ||
+        status === "VOID";
+      if (changed) {
+        return void res.status(409).json({
+          error: `This is check ${written.checkNumber}, written in MissionLedger. Its date, payee, amount, number and account can't be edited. To change them, void it on the Checks page and write a new one.`,
+          code: "WRITTEN_CHECK",
+        });
+      }
+    }
+
     // Period-close protection
     const closedUntil = await getClosedUntil(companyId);
     const effectiveDate = date ? new Date(`${String(date).slice(0, 10)}T12:00:00.000Z`) : existing.date;
@@ -949,7 +976,8 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
         .set({
           date: date ? new Date(`${String(date).slice(0, 10)}T12:00:00.000Z`) : undefined,
           payee: payee ?? undefined,
-          vendorId: vendorId ?? null,
+          // A written check keeps the vendor it was made out to, which the 1099 totals rely on.
+          vendorId: written ? existing.vendorId : vendorId ?? null,
           amount: amount !== undefined ? parseFloat(amount) : undefined,
           type: (type as any) ?? undefined,
           status: (status as any) ?? undefined,
@@ -1076,6 +1104,16 @@ router.delete("/:id", requireAuth, requireAdmin, async (req, res) => {
       });
     }
 
+    const written = await writtenCheckFor(companyId, existing.id);
+    if (written) {
+      if ((req as any).user.financeAccess !== true) {
+        return void res.status(403).json({ error: "Voiding a check requires finance access." });
+      }
+      if (existing.status === "CLEARED" || existing.status === "RECONCILED") {
+        return void res.status(409).json({ error: "The register shows the bank has paid this check, so it can't be voided." });
+      }
+    }
+
     const pairId = existing.transferPairTransactionId;
     const idsToVoid = pairId ? [existing.id, pairId] : [existing.id];
 
@@ -1093,6 +1131,8 @@ router.delete("/:id", requireAuth, requireAdmin, async (req, res) => {
     voidGlEntries(glSourceId, companyId).catch((e) =>
       console.error("[GL] void error:", e)
     );
+
+    if (written) await releaseCheck(companyId, existing.id, (req as any).user.id);
 
     const bankIds = new Set<string>();
     if (existing.bankAccountId) bankIds.add(existing.bankAccountId);

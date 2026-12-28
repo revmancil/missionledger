@@ -9,6 +9,8 @@ export type StatementImportRow = {
   payee: string;
   amount: number;
   type: "DEBIT" | "CREDIT";
+  /** From the bank's check number column, when the export has one. */
+  checkNumber?: string | null;
 };
 
 type ColumnMapping = {
@@ -17,6 +19,7 @@ type ColumnMapping = {
   amount?: string;
   debit?: string;
   credit?: string;
+  checkNumber?: string;
 };
 
 function parseCsvLine(line: string): string[] {
@@ -165,7 +168,10 @@ export function detectColumnMapping(headers: string[]): ColumnMapping | null {
     if (rest.length) payeeCandidates.push(...rest);
   }
 
+  const checkNumber = headers.find((h) => /^(check|chk)( or slip)? ?(#|no\.?|num(ber)?)?$/.test(normHeader(h)));
+
   return {
+    ...(checkNumber ? { checkNumber } : {}),
     date: bestDate.h,
     payee: payeeCandidates.length ? payeeCandidates : [headers.find((x) => x !== bestDate!.h) ?? ""],
     ...(hasPair ? { debit, credit } : { amount }),
@@ -266,7 +272,8 @@ export function rowsToStatementImports(
       continue;
     }
 
-    ok.push({ date, payee, amount, type });
+    const checkNumber = mapping.checkNumber ? (row[mapping.checkNumber]?.trim() || null) : null;
+    ok.push({ date, payee, amount, type, ...(checkNumber && type === "DEBIT" ? { checkNumber } : {}) });
   }
 
   return { ok, errors };

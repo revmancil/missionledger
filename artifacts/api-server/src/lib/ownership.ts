@@ -40,8 +40,9 @@ export async function foreignIdError(companyId: string, refs: OwnershipRefs): Pr
 
     const found = new Set<string>();
     for (const table of TABLES[kind]) {
+      // Some databases store these ids as uuid, so compare as text.
       const { rows } = await pool.query(
-        `SELECT id FROM ${table} WHERE company_id = $1 AND id = ANY($2::text[])`,
+        `SELECT id::text AS id FROM ${table} WHERE company_id = $1 AND id::text = ANY($2::text[])`,
         [companyId, ids],
       );
       for (const r of rows) found.add(r.id as string);

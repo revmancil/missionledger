@@ -63,6 +63,7 @@ import GivePage from "@/pages/give";
 import FundLedgerPage from "@/pages/fund-ledger";
 import ExpensesPage from "@/pages/expenses";
 import BillsPage from "@/pages/bills";
+import ChecksPage from "@/pages/checks";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -161,6 +162,7 @@ function Router() {
       <Route path="/donor-giving"><SubscriptionGatedRoute component={DonorGivingPage} /></Route>
       <Route path="/donor-directory"><SubscriptionGatedRoute component={DonorDirectoryPage} /></Route>
       <Route path="/bills"><SubscriptionGatedRoute component={BillsPage} /></Route>
+      <Route path="/checks"><SubscriptionGatedRoute component={ChecksPage} /></Route>
       <Route path="/expenses"><SubscriptionGatedRoute component={ExpensesPage} /></Route>
       <Route path="/master-admin"><Redirect to="/admin" /></Route>
       <Route path="/billing"><ProtectedRoute component={BillingPage} /></Route>

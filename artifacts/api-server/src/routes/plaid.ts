@@ -6,7 +6,7 @@ import {
   Products,
   CountryCode,
 } from "plaid";
-import { db, bankAccounts, transactions, companies } from "@workspace/db";
+import { db, pool, bankAccounts, transactions, companies } from "@workspace/db";
 import { eq, and, inArray, count, isNotNull } from "drizzle-orm";
 import { requireAuth, requireAdmin } from "../lib/auth";
 import { generateGlEntries, voidGlEntries } from "../lib/gl";
@@ -14,6 +14,7 @@ import { recomputeBankBalanceFromTransactions as recomputeBankBalance } from "..
 import { asDate } from "../lib/safeIso";
 import { encryptSecret } from "../lib/secretBox";
 import { readAccessToken } from "../lib/plaidToken";
+import { checkNumberFromText, normalizeCheckNumber, matchRegisterChecks, markChecksCleared } from "../lib/checks";
 
 const router = Router();
 
@@ -361,7 +362,40 @@ router.post("/sync/:bankAccountId", requireAuth, requireAdmin, async (req, res) 
           )
       : [];
     const existingIds = new Set(existing.map((e: any) => e.plaidTransactionId));
-    const newTx = forThisAccount.filter((t) => !existingIds.has(t.transaction_id));
+    // Bank lines already recognized as checks in the register, unless that check was since voided.
+    const { rows: matchedBefore } = await pool.query(
+      `SELECT m.bank_line_id FROM check_bank_matches m
+         JOIN transactions x ON x.id::text = m.transaction_id AND x.company_id::text = m.company_id
+        WHERE m.company_id = $1 AND x.is_void = FALSE`,
+      [companyId],
+    );
+    for (const m of matchedBefore) existingIds.add(m.bank_line_id);
+    const unseen = forThisAccount.filter((t) => !existingIds.has(t.transaction_id));
+
+    const checkNumbers = unseen.map((t) =>
+      t.amount >= 0 ? normalizeCheckNumber(t.check_number) ?? checkNumberFromText(t.name ?? "") : null,
+    );
+    const found = await matchRegisterChecks(
+      companyId,
+      bankAccountId,
+      unseen.map((t, i) => ({
+        checkNumber: checkNumbers[i] ?? null,
+        amount: Math.abs(t.amount),
+        date: new Date(t.date),
+        type: t.amount >= 0 ? ("DEBIT" as const) : ("CREDIT" as const),
+      })),
+    );
+    for (const [index, transactionId] of found.matches) {
+      await pool.query(
+        `INSERT INTO check_bank_matches (company_id, bank_line_id, transaction_id) VALUES ($1, $2, $3)
+         ON CONFLICT (company_id, bank_line_id) DO UPDATE SET transaction_id = $3`,
+        [companyId, unseen[index].transaction_id, transactionId],
+      );
+    }
+    await markChecksCleared(companyId, [...found.matches.values()]);
+    const newTx = unseen
+      .map((t, i) => ({ ...t, checkNumber: checkNumbers[i] ?? null }))
+      .filter((_, i) => !found.matches.has(i));
 
     if (newTx.length > 0) {
       const inserted = await db.insert(transactions).values(
@@ -374,6 +408,7 @@ router.post("/sync/:bankAccountId", requireAuth, requireAdmin, async (req, res) 
           type: t.amount >= 0 ? "DEBIT" : "CREDIT",
           status: t.pending ? "UNCLEARED" : "UNCLEARED",
           memo: t.name !== t.merchant_name ? t.name : null,
+          checkNumber: t.checkNumber,
           plaidTransactionId: t.transaction_id,
           plaidSourceAccountId: t.account_id ?? targetPlaidAccountId,
         } as any))
@@ -411,6 +446,8 @@ router.post("/sync/:bankAccountId", requireAuth, requireAdmin, async (req, res) 
 
     res.json({
       imported: newTx.length,
+      matchedChecks: found.matches.size,
+      warnings: found.warnings,
       skipped: existingIds.size,
       totalFetched: allPlaidTx.length,
       totalForThisAccount: forThisAccount.length,

@@ -27,6 +27,8 @@ export const billPayments = pgTable("bill_payments", {
   date: timestamp("date").notNull(),
   cashAccountId: text("cash_account_id"),
   journalEntryId: text("journal_entry_id"),
+  /** Set when the payment is a check written in MissionLedger: its register row carries the ledger entry. */
+  transactionId: text("transaction_id"),
   notes: text("notes"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });

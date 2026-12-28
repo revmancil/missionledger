@@ -1092,7 +1092,7 @@ export default function BankRegisterPage() {
       const totalAcc = json.totalForThisAccount ?? json.total ?? 0;
       let msg =
         json.imported > 0
-          ? `Imported ${json.imported} new transaction${json.imported !== 1 ? "s" : ""}${json.skipped > 0 ? ` (${json.skipped} already existed)` : ""}`
+          ? `Imported ${json.imported} new transaction${json.imported !== 1 ? "s" : ""}${json.skipped > 0 ? ` (${json.skipped} already existed)` : ""}${json.matchedChecks ? `. ${json.matchedChecks} check(s) already entered were marked cleared` : ""}`
           : totalAcc === 0 && (json.totalFetched ?? 0) > 0
             ? "No transactions for this account in the sync window, or Plaid has not posted them yet."
             : totalAcc === 0
@@ -1102,6 +1102,7 @@ export default function BankRegisterPage() {
         msg += ` Removed ${json.voidedMisattributed} that belonged to another account at this bank.`;
       }
       toast.success(msg);
+      json.warnings?.forEach((w: string) => toast.warning(w, { duration: 15000 }));
       await loadAll();
     } catch (err: any) {
       toast.error(err.message || "Failed to sync transactions");
@@ -1145,6 +1146,8 @@ export default function BankRegisterPage() {
         if (!res.ok) throw new Error(json.error || "Import failed");
         const parts = [`Imported ${json.imported} transaction(s).`];
         if (json.skippedDuplicates) parts.push(`Skipped ${json.skippedDuplicates} duplicate(s).`);
+        if (json.matchedChecks) parts.push(`Marked ${json.matchedChecks} check(s) already entered as cleared.`);
+        if (json.warnings?.length) parts.push(json.warnings.join(" "));
         if (json.skippedLockedPeriod) parts.push(`${json.skippedLockedPeriod} in locked period.`);
         toast.success(parts.join(" "));
         if (json.parseErrors?.length) {
@@ -1182,6 +1185,8 @@ export default function BankRegisterPage() {
         if (!res.ok) throw new Error(json.error || "PDF import failed");
         const parts = [`Imported ${json.imported} transaction(s) from PDF.`];
         if (json.skippedDuplicates) parts.push(`Skipped ${json.skippedDuplicates} duplicate(s).`);
+        if (json.matchedChecks) parts.push(`Marked ${json.matchedChecks} check(s) already entered as cleared.`);
+        if (json.warnings?.length) parts.push(json.warnings.join(" "));
         if (json.skippedLockedPeriod) parts.push(`${json.skippedLockedPeriod} in locked period.`);
         toast.success(parts.join(" "));
         if (json.parseErrors?.length) {

@@ -1482,6 +1482,70 @@ async function ensureSchema() {
     await ensureAlter(`${table} row level security`, `ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`);
   }
 
+  // Check writing. A written check is a register row plus this record of what was printed; its
+  // number stays taken after it is voided. Editing and voiding register rows look here, so the
+  // tables are required.
+  await ensureAlterThrow(
+    "printed_checks table",
+    `CREATE TABLE IF NOT EXISTS public.printed_checks (
+       id              TEXT PRIMARY KEY,
+       company_id      TEXT NOT NULL,
+       bank_account_id TEXT NOT NULL,
+       transaction_id  TEXT NOT NULL,
+       check_number    TEXT NOT NULL,
+       check_date      DATE NOT NULL,
+       payee           TEXT NOT NULL,
+       address         TEXT,
+       amount          NUMERIC(15,2) NOT NULL,
+       memo            TEXT,
+       stub            JSONB NOT NULL DEFAULT '[]'::jsonb,
+       status          TEXT NOT NULL DEFAULT 'ISSUED',
+       replaces_id     TEXT,
+       created_by      TEXT,
+       created_at      TIMESTAMP NOT NULL DEFAULT NOW(),
+       voided_by       TEXT,
+       voided_at       TIMESTAMP
+     )`,
+  );
+  await ensureAlterThrow(
+    "printed_checks numbers",
+    `CREATE UNIQUE INDEX IF NOT EXISTS printed_checks_number_key
+       ON public.printed_checks (company_id, bank_account_id, check_number)`,
+  );
+  await ensureAlterThrow(
+    "check_settings table",
+    `CREATE TABLE IF NOT EXISTS public.check_settings (
+       company_id      TEXT NOT NULL,
+       bank_account_id TEXT NOT NULL,
+       next_number     INTEGER NOT NULL,
+       position        TEXT NOT NULL DEFAULT 'TOP',
+       offset_x        NUMERIC(5,3) NOT NULL DEFAULT 0,
+       offset_y        NUMERIC(5,3) NOT NULL DEFAULT 0,
+       fields          JSONB NOT NULL DEFAULT '{}'::jsonb,
+       show_address    BOOLEAN NOT NULL DEFAULT TRUE,
+       updated_at      TIMESTAMP NOT NULL DEFAULT NOW(),
+       PRIMARY KEY (company_id, bank_account_id)
+     )`,
+  );
+  // Which bank-connection lines were checks already in the register, so they aren't added again.
+  await ensureAlterThrow(
+    "check_bank_matches table",
+    `CREATE TABLE IF NOT EXISTS public.check_bank_matches (
+       company_id     TEXT NOT NULL,
+       bank_line_id   TEXT NOT NULL,
+       transaction_id TEXT NOT NULL,
+       created_at     TIMESTAMP NOT NULL DEFAULT NOW(),
+       PRIMARY KEY (company_id, bank_line_id)
+     )`,
+  );
+  await ensureAlterThrow(
+    "bill_payments.transaction_id",
+    `ALTER TABLE public.bill_payments ADD COLUMN IF NOT EXISTS transaction_id TEXT`,
+  );
+  for (const table of ["printed_checks", "check_settings", "check_bank_matches"]) {
+    await ensureAlter(`${table} row level security`, `ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`);
+  }
+
   // QuickBooks import. A batch is one confirmed import step; its items are what it created, so
   // the step can be undone. The map remembers which MissionLedger account each QuickBooks
   // account was matched or created as, for when the history is imported.

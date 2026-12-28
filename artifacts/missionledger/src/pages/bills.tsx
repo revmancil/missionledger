@@ -226,7 +226,10 @@ export default function BillsPage() {
                               className="h-8 w-8 text-destructive hover:bg-destructive/10"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                if (confirm("Delete this bill?")) deleteBill.mutate({ id: bill.id });
+                                if (!confirm("Delete this bill?")) return;
+                                deleteBill.mutate({ id: bill.id }, {
+                                  onError: (err: any) => toast.error(err?.data?.error || "Could not delete the bill"),
+                                });
                               }}
                             >
                               <Trash2 className="w-4 h-4" />

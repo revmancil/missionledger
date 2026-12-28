@@ -27,7 +27,7 @@ import { givingNavLabel, giverDirectoryLabel } from "@/lib/org-terminology";
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 /** Pages that need the Enterprise plan and finance access. The API enforces the same rules. */
-const ENTERPRISE_FINANCE_PAGES = new Set(["/1099s", "/import/quickbooks"]);
+const ENTERPRISE_FINANCE_PAGES = new Set(["/1099s", "/checks", "/import/quickbooks"]);
 
 const navGroups = [
   {
@@ -52,6 +52,7 @@ const navGroups = [
     label: "Payables",
     items: [
       { href: "/bills", label: "Bills", icon: FileText },
+      { href: "/checks", label: "Checks", icon: Banknote },
       { href: "/expenses", label: "Expenses", icon: Receipt },
       { href: "/1099s", label: "1099s", icon: FileCheck2 },
     ]
