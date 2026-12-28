@@ -1618,6 +1618,24 @@ async function ensureSchema() {
        ADD COLUMN IF NOT EXISTS check_written_date DATE,
        ADD COLUMN IF NOT EXISTS import_line_kind TEXT`,
   );
+
+  // Phase 5: who each name on a Zelle payment belongs to, and which lines that filled in.
+  await ensureAlterThrow(
+    "giver_matches table",
+    `CREATE TABLE IF NOT EXISTS public.giver_matches (
+      id         TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL,
+      bank_key   TEXT NOT NULL,
+      bank_name  TEXT NOT NULL,
+      donor_id   TEXT,
+      not_gift   BOOLEAN NOT NULL DEFAULT FALSE,
+      created_by TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (company_id, bank_key)
+    )`,
+  );
+  await ensureAlter("giver_matches row level security", `ALTER TABLE public.giver_matches ENABLE ROW LEVEL SECURITY`);
+  await ensureAlterThrow("transactions.giver_match_id", `ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS giver_match_id TEXT`);
 }
 
 async function main() {

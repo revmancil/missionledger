@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { pool } from "@workspace/db";
+import { applyGiverMatchesQuietly } from "../lib/giverMatching";
 import type { AuthUser } from "../lib/auth";
 import { logAudit } from "../lib/audit";
 import { recomputeBankBalanceFromTransactions } from "../lib/bankBalance";
@@ -344,7 +345,7 @@ router.post("/commit", async (req, res) => {
     const add = (i: number, row: {
       date: string; payee: string; cents: number; type: "DEBIT" | "CREDIT"; accountId: string;
       vendor?: string | null; memo?: string | null; check?: string | null;
-      written?: string | null; kind?: "CARD" | "TRANSFER" | null;
+      written?: string | null; kind?: "CARD" | "TRANSFER" | "ZELLE_IN" | null;
     }) => {
       const id = crypto.randomUUID();
       const at = `${row.date} 12:00:00`;
@@ -380,7 +381,7 @@ router.post("/commit", async (req, res) => {
         memo: (l.likelyNumber ? `Check needed: QuickBooks has this as check #${l.likelyNumber}. ` : "")
           + (l.memo ? `${l.memo} (${l.description})` : l.description),
         check: l.checkNumber, written: l.writtenDate,
-        kind: l.type === "CARD_OUT" ? "CARD" : l.type === "TRANSFER_OUT" ? "TRANSFER" : null,
+        kind: l.type === "CARD_OUT" ? "CARD" : l.type === "TRANSFER_OUT" ? "TRANSFER" : l.type === "ZELLE_IN" ? "ZELLE_IN" : null,
       });
     });
 
@@ -434,6 +435,7 @@ router.post("/commit", async (req, res) => {
     await client.query("COMMIT");
 
     await recomputeBankBalanceFromTransactions(bank.id, companyId);
+    await applyGiverMatchesQuietly(companyId);
     logAudit({
       req, companyId, userId: user.id, userEmail: user.email, userName: user.name, action: "CREATE",
       entityType: "TRANSACTION", entityId: batchId,

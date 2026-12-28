@@ -1,6 +1,7 @@
 import { csvRow } from "../lib/csv";
 import { Router } from "express";
-import { db, accounts, chartOfAccounts, journalEntries, journalEntryLines, donations, expenses, budgets, budgetLines, glEntries, funds, transactions, transactionSplits } from "@workspace/db";
+import { db, accounts, chartOfAccounts, journalEntries, journalEntryLines, expenses, budgets, budgetLines, glEntries, funds, transactions, transactionSplits } from "@workspace/db";
+import { booksTotals } from "../lib/booksTotals";
 import { eq, and, gte, lte, inArray, sql, isNotNull, isNull, ne } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { HIDDEN_GIVER, protectPayload } from "../lib/giverPrivacy";
@@ -350,21 +351,14 @@ router.get("/cash-flow", requireAuth, async (req, res) => {
     const start = range.start;
     const end = range.end;
 
-    const allDonations = await db.select().from(donations).where(eq(donations.companyId, companyId));
-    const allExpenses = await db.select().from(expenses).where(eq(expenses.companyId, companyId));
-
-    const filteredDonations = allDonations.filter(d => new Date(d.date) >= start && new Date(d.date) <= end);
-    const filteredExpenses = allExpenses.filter(e => new Date(e.date) >= start && new Date(e.date) <= end);
-
-    const totalRevenue = filteredDonations.reduce((s, d) => s + (d.amount || 0), 0);
-    const totalExpenses = filteredExpenses.reduce((s, e) => s + (e.amount || 0), 0);
+    const { income: totalRevenue, expenses: totalExpenses } = await booksTotals(companyId, start, end);
 
     res.json({
       startDate: range.startYmd,
       endDate: range.endYmd,
       operating: [
-        { accountId: "op-1", accountCode: "4000", accountName: "Donations Received", amount: totalRevenue, children: [] },
-        { accountId: "op-2", accountCode: "5000", accountName: "Operating Expenses", amount: -totalExpenses, children: [] },
+        { accountId: "op-1", accountCode: "4000", accountName: "Revenue", amount: totalRevenue, children: [] },
+        { accountId: "op-2", accountCode: "5000", accountName: "Expenses", amount: -totalExpenses, children: [] },
       ],
       totalCashFlow: totalRevenue - totalExpenses,
     });

@@ -7,6 +7,7 @@ import {
   glEntries, journalEntries,
 } from "@workspace/db";
 import { eq, and, inArray, sql, ne } from "drizzle-orm";
+import { applyGiverMatchesQuietly } from "../lib/giverMatching";
 import { requireAuth, requireAdmin } from "../lib/auth";
 import { protectPayload } from "../lib/giverPrivacy";
 import { foreignIdError } from "../lib/ownership";
@@ -320,6 +321,7 @@ async function commitStatementImportRows(
     );
   }
   await recomputeBankBalance(bankAccountId, companyId);
+  await applyGiverMatchesQuietly(companyId);
 
   const { id: userId, email: userEmail, name: userName } = (req as any).user;
   logAudit({

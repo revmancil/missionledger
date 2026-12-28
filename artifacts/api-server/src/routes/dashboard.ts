@@ -1,8 +1,9 @@
 import { Router } from "express";
 import {
-  db, pool, donations, expenses, bankTransactions, bankAccounts,
+  db, pool, bankTransactions, bankAccounts,
   chartOfAccounts, transactionSplits, budgets, budgetLines,
 } from "@workspace/db";
+import { booksTotals } from "../lib/booksTotals";
 import { eq, and, gte, lte } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { listTransactionRowsForCompany } from "../lib/transactionList";
@@ -39,8 +40,7 @@ router.get("/", requireAuth, async (req, res) => {
       allCoa,
       allTx,
       allSplits,
-      allDonations,
-      allExpenses,
+      books,
       activeBudgets,
       allBudgetLines,
     ] = await Promise.all([
@@ -52,10 +52,7 @@ router.get("/", requireAuth, async (req, res) => {
       listTransactionRowsForCompany(companyId),
       db.select({ transactionId: transactionSplits.transactionId, chartAccountId: transactionSplits.chartAccountId, amount: transactionSplits.amount })
         .from(transactionSplits),
-      db.select({ amount: donations.amount }).from(donations)
-        .where(eq(donations.companyId, companyId)),
-      db.select({ amount: expenses.amount }).from(expenses)
-        .where(eq(expenses.companyId, companyId)),
+      booksTotals(companyId),
       db.select({ id: budgets.id, startDate: budgets.startDate }).from(budgets)
         .where(and(eq(budgets.companyId, companyId), eq(budgets.isActive, true))),
       db.select({ budgetId: budgetLines.budgetId, amount: budgetLines.amount }).from(budgetLines)
@@ -270,8 +267,8 @@ router.get("/", requireAuth, async (req, res) => {
     });
 
     // ── Legacy fields (backward compat) ──────────────────────────────────────
-    const totalDonations = allDonations.reduce((s: number, d: any) => s + (d.amount || 0), 0);
-    const totalExpenses  = allExpenses.reduce((s: number, e: any) => s + (e.amount || 0), 0);
+    const totalDonations = books.income;
+    const totalExpenses  = books.expenses;
 
     res.json({
       // Executive KPIs

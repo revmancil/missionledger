@@ -40,6 +40,7 @@ import w9sRouter from "./w9s";
 import form1099Router from "./form1099";
 import qboImportRouter from "./qbo-import";
 import membersRouter from "./members";
+import giverMatchesRouter from "./giver-matches";
 import { authLimiter } from "../lib/rateLimiters";
 
 const router: IRouter = Router();
@@ -101,5 +102,6 @@ router.use("/w9s", w9sRouter);
 router.use("/1099s", form1099Router);
 router.use("/qbo-import", qboImportRouter);
 router.use("/members", membersRouter);
+router.use("/giver-matches", giverMatchesRouter);
 
 export default router;

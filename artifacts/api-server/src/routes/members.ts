@@ -346,6 +346,7 @@ router.post("/merge", async (req, res) => {
       );
       await client.query(`DELETE FROM member_group_people WHERE company_id = $1 AND donor_id = $2`, [companyId, removeId]);
       await client.query(`UPDATE pastoral_notes SET donor_id = $2 WHERE company_id = $1 AND donor_id = $3`, [companyId, keepId, removeId]);
+      await client.query(`UPDATE giver_matches SET donor_id = $2 WHERE company_id = $1 AND donor_id = $3`, [companyId, keepId, removeId]);
       await client.query(`DELETE FROM donors WHERE company_id = $1 AND id::text = $2`, [companyId, removeId]);
       return { keep: keep.name as string, gone: gone.name as string };
     });
@@ -548,7 +549,8 @@ router.post("/imports/:batchId/undo", async (req, res) => {
       const { rows: used } = await client.query(
         `SELECT donor_id::text AS id FROM donations WHERE company_id = $1 AND donor_id::text = ANY($2::text[])
          UNION SELECT donor_id::text FROM pledges WHERE company_id = $1 AND donor_id::text = ANY($2::text[])
-         UNION SELECT donor_id FROM pastoral_notes WHERE company_id = $1 AND donor_id = ANY($2::text[])`,
+         UNION SELECT donor_id FROM pastoral_notes WHERE company_id = $1 AND donor_id = ANY($2::text[])
+         UNION SELECT donor_id FROM giver_matches WHERE company_id = $1 AND donor_id = ANY($2::text[])`,
         [companyId, created],
       );
       const keep = new Set(used.map((u) => u.id as string));
