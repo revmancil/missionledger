@@ -8,6 +8,7 @@ import {
 } from "@workspace/db";
 import { eq, and, inArray, sql, ne } from "drizzle-orm";
 import { requireAuth, requireAdmin } from "../lib/auth";
+import { protectPayload } from "../lib/giverPrivacy";
 import { foreignIdError } from "../lib/ownership";
 import { generateGlEntries, voidGlEntries } from "../lib/gl";
 import { logAudit, snap } from "../lib/audit";
@@ -510,7 +511,7 @@ router.get("/", requireAuth, async (req, res) => {
     };
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.vary("Accept-Encoding");
-    const text = stringifyJsonForApi(payload);
+    const text = stringifyJsonForApi(protectPayload(res, payload));
     // A register with years of history is megabytes of repetitive JSON; it shrinks about 15 to 1.
     if (text.length > 100_000 && req.acceptsEncodings("gzip")) {
       res.setHeader("Content-Encoding", "gzip");
@@ -942,25 +943,28 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
       });
     }
 
+    // Someone who can't see who gave is editing a blanked-out deposit: keep what is really there.
+    const keepGiver = !!res.locals.hiddenGiftIds && existing.type === "CREDIT";
+
     // ── Atomic DB transaction ────────────────────────────────────────────────
     const updated = await db.transaction(async (trx) => {
       const [row] = await trx
         .update(transactions)
         .set({
           date: date ? new Date(`${String(date).slice(0, 10)}T12:00:00.000Z`) : undefined,
-          payee: payee ?? undefined,
+          payee: keepGiver ? undefined : payee ?? undefined,
           vendorId: vendorId ?? null,
           amount: amount !== undefined ? parseFloat(amount) : undefined,
           type: (type as any) ?? undefined,
           status: (status as any) ?? undefined,
           chartAccountId: isSplit ? null : (chartAccountId ?? null),
           isSplit,
-          memo: memo ?? null,
+          memo: keepGiver ? undefined : memo ?? null,
           checkNumber: checkNumber ?? null,
           referenceNumber: referenceNumber ?? null,
           fundId: fundId ?? null,
           bankAccountId: bankAccountId ?? null,
-          donorName: donorName !== undefined ? (donorName || null) : undefined,
+          donorName: keepGiver ? undefined : donorName !== undefined ? (donorName || null) : undefined,
           functionalType: isSplit ? null : (functionalType ?? null),
           transactionFingerprint: newFingerprint,
           updatedAt: new Date(),
@@ -994,7 +998,7 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
     });
 
     const donorLines = rawDonorLines ?? [];
-    if (showDonorSplit && Array.isArray(donorLines) && donorLines.length > 0) {
+    if (!keepGiver && showDonorSplit && Array.isArray(donorLines) && donorLines.length > 0) {
       await db
         .delete(donations)
         .where(and(eq(donations.companyId, companyId), eq(donations.transactionId, updated.id)));

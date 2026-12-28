@@ -244,6 +244,8 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
       `SELECT
          u.id, u.user_id, u.name, u.email, u.role, u.is_active, u.must_change_password, u.created_at, u.updated_at,
          COALESCE(ou.finance_access, false) AS finance_access,
+         COALESCE(ou.member_access, false) AS member_access,
+         COALESCE(ou.pastoral_access, false) AS pastoral_access,
          (COALESCE(ou.is_primary, false) OR u.role = 'MASTER_ADMIN') AS is_primary
        FROM users u
        LEFT JOIN organization_users ou
@@ -263,6 +265,8 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
         uiRole: u.is_primary ? "PRIMARY_ADMIN" : mapLegacyRoleToUi(u.role),
         isPrimaryAdmin: !!u.is_primary,
         financeAccess: u.role !== "OFFICER" && (!!u.is_primary || !!u.finance_access),
+        memberAccess: u.role !== "OFFICER" && (!!u.is_primary || !!u.member_access),
+        pastoralAccess: u.role !== "OFFICER" && !!u.pastoral_access,
         isActive: u.is_active,
         mustChangePassword: !!u.must_change_password,
         createdAt: new Date(u.created_at).toISOString(),
@@ -593,6 +597,68 @@ router.put("/:id/finance-access", requireAuth, requireAdmin, async (req, res) =>
     res.json({ success: true, financeAccess: enabled });
   } catch (error) {
     console.error("finance-access error:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// Member records and pastoral notes. Primary Admins only. Primary Admins always have member
+// access; pastoral notes must be switched on by name, including for themselves.
+router.put("/:id/member-permissions", requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const actor = (req as any).user;
+    const { companyId, id: currentUserId } = actor;
+    const mismatch = assertExpectedCompany(req, companyId);
+    if (mismatch) return void res.status(409).json({ error: mismatch });
+    const { permission, enabled } = req.body ?? {};
+    if (permission !== "member" && permission !== "pastoral") {
+      return void res.status(400).json({ error: "permission must be member or pastoral" });
+    }
+    if (typeof enabled !== "boolean") return void res.status(400).json({ error: "enabled (true or false) is required" });
+    if (actor.impersonatedBy || !(await isPrimaryAdmin(currentUserId, companyId))) {
+      return void res.status(403).json({ error: "Only a Primary Admin can change who can see member records." });
+    }
+
+    const [target] = await db.select().from(users)
+      .where(and(eq(users.id, req.params.id), eq(users.companyId, companyId))).limit(1);
+    if (!target) return void res.status(404).json({ error: "User not found" });
+    const targetIsPrimary = await isPrimaryAdmin(target.id, companyId);
+    if (permission === "member" && targetIsPrimary) {
+      return void res.status(400).json({ error: "Primary Admins always have member access." });
+    }
+
+    const [membership] = await db.select({ role: organizationUsers.role }).from(organizationUsers)
+      .where(and(eq(organizationUsers.userId, target.id), eq(organizationUsers.companyId, companyId))).limit(1);
+    const role = membership?.role ?? target.role;
+    if (enabled && role === "OFFICER") {
+      return void res.status(400).json({ error: "Board members can't see member records. Change their role first." });
+    }
+
+    // The columns are added at start-up rather than in the Drizzle schema.
+    const column = permission === "member" ? "member_access" : "pastoral_access";
+    await pool.query(
+      `INSERT INTO organization_users (id, user_id, company_id, role, is_active, is_primary, ${column})
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6)
+       ON CONFLICT (user_id, company_id) DO UPDATE SET ${column} = $6`,
+      [target.id, companyId, role, target.isActive, targetIsPrimary, enabled],
+    );
+
+    const label = permission === "member" ? "Member access" : "Pastoral notes access";
+    logAudit({
+      req,
+      companyId,
+      userId: actor.id,
+      userEmail: actor.email,
+      userName: actor.name,
+      action: "UPDATE",
+      entityType: "USER",
+      entityId: target.id,
+      description: `${label} ${enabled ? "granted to" : "removed from"} ${target.name || target.email}`,
+      newValue: { [column]: enabled },
+    });
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error("member-permissions error:", error);
     res.status(500).json({ error: "Internal server error" });
   }
 });

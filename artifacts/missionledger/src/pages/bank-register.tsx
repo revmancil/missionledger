@@ -700,7 +700,8 @@ export default function BankRegisterPage() {
         setDonorNameList(
           Array.isArray(d) ? d.map((x: { donorName?: string }) => x.donorName).filter(Boolean) as string[] : [],
         );
-      } else {
+      } else if (donorsR.status !== 403) {
+        // 403 means this person may not see who gave; the register works without suggestions.
         const body = await readJsonSafe(donorsR);
         logApiFailure("/api/donors", donorsR, body);
         loadFailures.push(`Donors: ${summarizeErrorBody(body, donorsR.status)}`);

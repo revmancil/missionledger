@@ -3,6 +3,7 @@ import { Router } from "express";
 import { db, accounts, chartOfAccounts, journalEntries, journalEntryLines, donations, expenses, budgets, budgetLines, glEntries, funds, transactions, transactionSplits } from "@workspace/db";
 import { eq, and, gte, lte, inArray, sql, isNotNull, isNull, ne } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
+import { HIDDEN_GIVER, protectPayload } from "../lib/giverPrivacy";
 import { sqlRows } from "../lib/sqlRows";
 import { parseYmdToUtcDayBounds, utcYmdToday } from "../lib/safeIso";
 import { hasReportBalance, sqlCoaActiveOrHasGlInWindow } from "../lib/reportCoaGlWindow";
@@ -795,6 +796,9 @@ router.get("/transaction-register", requireAuth, async (req, res) => {
       amount:        parseFloat(r.total_debits)  || 0, // display amount = debit side
     }));
 
+    // Hide givers before filtering, so a search can't confirm a hidden name.
+    txns = protectPayload(res, txns);
+
     // Apply search filter
     if (search && (search as string).trim()) {
       const q = (search as string).toLowerCase();
@@ -1073,6 +1077,7 @@ router.get("/990-export", requireAuth, async (req, res) => {
 
     const exportRaw = await db.execute(sql`
       SELECT
+        g.id,
         g.date,
         g.description,
         g.account_code,
@@ -1117,7 +1122,8 @@ router.get("/990-export", requireAuth, async (req, res) => {
     for (const r of sqlRows(exportRaw) as any[]) {
       lines.push(csvRow([
         new Date(r.date).toISOString().substring(0, 10),
-        r.description,
+        // This file is not JSON, so givers are removed here.
+        res.locals.hiddenGiftIds?.has(String(r.id)) ? HIDDEN_GIVER : r.description,
         r.account_code,
         r.account_name,
         r.account_type,

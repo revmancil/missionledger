@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { Copy, KeyRound, Mail, RefreshCw } from "lucide-react";
 import { authJsonFetch, readJsonSafe } from "@/lib/auth-fetch";
 import { apiUrl } from "@/lib/api-base";
+import { useEntitlements } from "@/hooks/use-entitlements";
 
 /** Easy to read aloud or text to someone: no 0/O, 1/l/I. */
 function generateTemporaryPassword(): string {
@@ -40,6 +41,8 @@ type ManagedUser = {
   uiRole: UiRole;
   isPrimaryAdmin: boolean;
   financeAccess: boolean;
+  memberAccess: boolean;
+  pastoralAccess: boolean;
   isActive: boolean;
   mustChangePassword?: boolean;
 };
@@ -76,6 +79,7 @@ export default function AdminUsersPage() {
   const [form, setForm] = useState({ name: "", userId: "", email: "", password: "", role: "USER" as UiRole });
   const [welcomeSendingId, setWelcomeSendingId] = useState<string | null>(null);
   const [financeSavingId, setFinanceSavingId] = useState<string | null>(null);
+  const { enterprise } = useEntitlements();
   const [transferTarget, setTransferTarget] = useState<ManagedUser | null>(null);
   const [transferPassword, setTransferPassword] = useState("");
   const [transferring, setTransferring] = useState(false);
@@ -200,6 +204,28 @@ export default function AdminUsersPage() {
     });
     const data = await readJsonSafe<any>(res);
     if (!res.ok) throw new Error(data?.error ?? "Failed to update user");
+  }
+
+  async function setMemberPermission(u: ManagedUser, permission: "member" | "pastoral", enabled: boolean) {
+    setFinanceSavingId(u.id);
+    try {
+      const res = await authJsonFetch(`api/users/${u.id}/member-permissions`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          ...(companyInfo?.companyId ? { "x-company-id-expected": companyInfo.companyId } : {}),
+        },
+        body: JSON.stringify({ permission, enabled }),
+      });
+      const data = await readJsonSafe<any>(res);
+      if (!res.ok) throw new Error(data?.error ?? "Failed to update access");
+      toast.success("Access updated.");
+      await load();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update access");
+    } finally {
+      setFinanceSavingId(null);
+    }
   }
 
   async function setFinanceAccess(u: ManagedUser, enabled: boolean) {
@@ -541,6 +567,13 @@ export default function AdminUsersPage() {
             <strong>Finance access</strong> lets a person see tax IDs, W-9s and payroll. Primary Admins always have it,
             Board members never do, and only a Primary Admin can change it.
           </p>
+          {enterprise && (
+            <p className="text-xs text-muted-foreground -mt-2 mb-3">
+              <strong>Member access</strong> opens member records. <strong>Pastoral notes</strong> are private: switch them
+              on only for the people who should read them, including yourself. Without finance access, a person sees
+              giving amounts but not who gave.
+            </p>
+          )}
           {loading ? (
             <p className="text-sm text-muted-foreground">Loading users...</p>
           ) : (
@@ -559,17 +592,41 @@ export default function AdminUsersPage() {
                   </div>
                   <div className="text-xs md:w-36">{u.isPrimaryAdmin ? "PRIMARY ADMIN" : u.uiRole}</div>
                   {u.uiRole !== "BOARD" || u.isPrimaryAdmin ? (
-                    <label className="flex items-center gap-2 text-xs md:w-32">
-                      <Switch
-                        checked={u.financeAccess}
-                        disabled={!canGrantPrimary || u.isPrimaryAdmin || financeSavingId === u.id}
-                        onCheckedChange={(val) => void setFinanceAccess(u, val)}
-                        aria-label={`Finance access for ${u.name || u.email}`}
-                      />
-                      Finance access
-                    </label>
+                    <div className="flex flex-col gap-1 md:w-36">
+                      <label className="flex items-center gap-2 text-xs">
+                        <Switch
+                          checked={u.financeAccess}
+                          disabled={!canGrantPrimary || u.isPrimaryAdmin || financeSavingId === u.id}
+                          onCheckedChange={(val) => void setFinanceAccess(u, val)}
+                          aria-label={`Finance access for ${u.name || u.email}`}
+                        />
+                        Finance access
+                      </label>
+                      {enterprise && (
+                        <>
+                          <label className="flex items-center gap-2 text-xs">
+                            <Switch
+                              checked={u.memberAccess}
+                              disabled={!canGrantPrimary || u.isPrimaryAdmin || financeSavingId === u.id}
+                              onCheckedChange={(val) => void setMemberPermission(u, "member", val)}
+                              aria-label={`Member access for ${u.name || u.email}`}
+                            />
+                            Member access
+                          </label>
+                          <label className="flex items-center gap-2 text-xs">
+                            <Switch
+                              checked={u.pastoralAccess}
+                              disabled={!canGrantPrimary || financeSavingId === u.id}
+                              onCheckedChange={(val) => void setMemberPermission(u, "pastoral", val)}
+                              aria-label={`Pastoral notes for ${u.name || u.email}`}
+                            />
+                            Pastoral notes
+                          </label>
+                        </>
+                      )}
+                    </div>
                   ) : (
-                    <div className="md:w-32" />
+                    <div className="md:w-36" />
                   )}
                   <div className="flex flex-wrap gap-2">
                     <select

@@ -1,3 +1,4 @@
+import { useEntitlements } from "@/hooks/use-entitlements";
 import { useState, useEffect } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useGetPledges, useCreatePledge, useDeletePledge } from "@workspace/api-client-react";
@@ -27,6 +28,16 @@ interface CampaignOption {
 }
 
 export default function PledgesPage() {
+  const { hidesGivers } = useEntitlements();
+  if (!hidesGivers) return <PledgesList />;
+  return (
+    <AppLayout title="Pledges">
+      <p className="text-muted-foreground">Pledges show who gave, so they require finance access. Ask a Primary Admin to grant it.</p>
+    </AppLayout>
+  );
+}
+
+function PledgesList() {
   const { data: pledges = [], isLoading } = useGetPledges();
   const createPledge = useCreatePledge();
   const deletePledge = useDeletePledge();

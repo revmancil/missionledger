@@ -1,7 +1,8 @@
-import { Router } from "express";
+import { Router, type Request, type Response, type NextFunction } from "express";
 import { db, donors } from "@workspace/db";
 import { eq, and, ilike, or } from "drizzle-orm";
 import { requireAuth, requireAdmin } from "../lib/auth";
+import { hidesGivers } from "../lib/giverPrivacy";
 
 const router = Router();
 
@@ -13,8 +14,27 @@ function serialize(d: typeof donors.$inferSelect) {
   };
 }
 
+// In Enterprise organizations the directory holds member records, so it follows member access
+// (or finance access, for whoever records gifts). Other plans are unchanged.
+async function seesDirectory(user: { companyId: string; financeAccess?: boolean; memberAccess?: boolean }) {
+  return user.memberAccess === true || !(await hidesGivers(user));
+}
+
+async function requireDirectoryView<P = Record<string, string>>(req: Request<P>, res: Response, next: NextFunction) {
+  if (await seesDirectory((req as any).user)) return next();
+  res.status(403).json({ error: "MEMBER_ACCESS_REQUIRED", message: "The directory requires member access. Ask a Primary Admin to grant it." });
+}
+
+async function requireDirectoryEdit<P = Record<string, string>>(req: Request<P>, res: Response, next: NextFunction) {
+  const user = (req as any).user;
+  // A secretary with member access may keep records without being an admin.
+  if (user.memberAccess === true && (await hidesGivers(user))) return next();
+  if (!(await seesDirectory(user))) return requireDirectoryView(req, res, next);
+  requireAdmin(req, res, next);
+}
+
 // GET /api/donor-directory?search=&activeOnly=true
-router.get("/", requireAuth, async (req, res) => {
+router.get("/", requireAuth, requireDirectoryView, async (req, res) => {
   try {
     const { companyId } = (req as any).user;
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
@@ -35,7 +55,7 @@ router.get("/", requireAuth, async (req, res) => {
 });
 
 // POST /api/donor-directory — create a new giver record
-router.post("/", requireAuth, requireAdmin, async (req, res) => {
+router.post("/", requireAuth, requireDirectoryEdit, async (req, res) => {
   try {
     const { companyId } = (req as any).user;
     const { name, email, phone, address, notes } = req.body ?? {};
@@ -83,9 +103,9 @@ router.post("/resolve", requireAuth, requireAdmin, async (req, res) => {
       // Fill in an email we didn't have before, but never overwrite one already on file.
       if (email && !existing.email) {
         const [updated] = await db.update(donors).set({ email, updatedAt: new Date() }).where(eq(donors.id, existing.id)).returning();
-        return void res.json(serialize(updated));
+        return void res.json(await seesDirectory((req as any).user) ? serialize(updated) : { id: updated.id, name: updated.name });
       }
-      return void res.json(serialize(existing));
+      return void res.json(await seesDirectory((req as any).user) ? serialize(existing) : { id: existing.id, name: existing.name });
     }
 
     const [created] = await db.insert(donors).values({
@@ -101,7 +121,7 @@ router.post("/resolve", requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
+router.put("/:id", requireAuth, requireDirectoryEdit, async (req, res) => {
   try {
     const { companyId } = (req as any).user;
     const { name, email, phone, address, notes, isActive } = req.body ?? {};
@@ -125,7 +145,7 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
 });
 
 // Soft-delete only: deactivate rather than remove, since historical donations/pledges may reference it.
-router.delete("/:id", requireAuth, requireAdmin, async (req, res) => {
+router.delete("/:id", requireAuth, requireDirectoryEdit, async (req, res) => {
   try {
     const { companyId } = (req as any).user;
     const [updated] = await db.update(donors)

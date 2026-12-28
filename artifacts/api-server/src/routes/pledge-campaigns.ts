@@ -2,6 +2,7 @@ import { Router } from "express";
 import { db, pledgeCampaigns, pledges } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 import { requireAuth, requireAdmin } from "../lib/auth";
+import { requireGivingAccess } from "../lib/giverPrivacy";
 import { foreignIdError } from "../lib/ownership";
 
 const router = Router();
@@ -43,7 +44,7 @@ router.get("/", requireAuth, async (req, res) => {
   }
 });
 
-router.post("/", requireAuth, requireAdmin, async (req, res) => {
+router.post("/", requireAuth, requireAdmin, requireGivingAccess, async (req, res) => {
   try {
     const { companyId } = (req as any).user;
     const { name, description, fundId, goalAmount, startDate, endDate } = req.body ?? {};
@@ -70,7 +71,7 @@ router.post("/", requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
+router.put("/:id", requireAuth, requireAdmin, requireGivingAccess, async (req, res) => {
   try {
     const { companyId } = (req as any).user;
     const { name, description, fundId, goalAmount, startDate, endDate, isActive } = req.body ?? {};
@@ -99,7 +100,7 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
 });
 
 // Delete only if no pledges are linked — otherwise require unlinking/deactivating first.
-router.delete("/:id", requireAuth, requireAdmin, async (req, res) => {
+router.delete("/:id", requireAuth, requireAdmin, requireGivingAccess, async (req, res) => {
   try {
     const { companyId } = (req as any).user;
     const [campaign] = await db.select({ id: pledgeCampaigns.id }).from(pledgeCampaigns)

@@ -1,3 +1,6 @@
+import { useEntitlements } from "@/hooks/use-entitlements";
+import { GivingTotals } from "@/components/members/GivingTotals";
+import { StatementsDialog } from "@/components/members/StatementsDialog";
 import { useState, useMemo, useEffect, Fragment } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
@@ -522,6 +525,14 @@ function DonorRow({
 
 /* ─── Main Page ─────────────────────────────────────────────────────────── */
 export default function DonorGivingPage() {
+  // Without finance access in an Enterprise organization there are totals but no names.
+  const { hidesGivers } = useEntitlements();
+  return hidesGivers ? <GivingTotals /> : <GivingByDonor />;
+}
+
+function GivingByDonor() {
+  const { enterprise, financeAccess } = useEntitlements();
+  const [statementsOpen, setStatementsOpen] = useState(false);
   const [year, setYear] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [expandedDonor, setExpandedDonor] = useState<string | null>(null);
@@ -567,7 +578,12 @@ export default function DonorGivingPage() {
                 <p className="text-sm text-muted-foreground hidden sm:block">Track donor contributions from bank register and donation records</p>
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {enterprise && financeAccess && (
+                <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => setStatementsOpen(true)}>
+                  Year-end statements
+                </Button>
+              )}
               {isAdmin && (
                 <Button
                   type="button"
@@ -710,6 +726,7 @@ export default function DonorGivingPage() {
         </div>
       </div>
 
+      {statementsOpen && <StatementsDialog onClose={() => setStatementsOpen(false)} />}
       <MergeDonorsDialog
         open={mergeOpen}
         onOpenChange={setMergeOpen}

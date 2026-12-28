@@ -24,6 +24,7 @@ export default function DonorDirectoryPage() {
   const { user } = useAuth();
   const [givers, setGivers] = useState<Giver[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refused, setRefused] = useState("");
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Giver | null>(null);
@@ -32,8 +33,9 @@ export default function DonorDirectoryPage() {
     setLoading(true);
     try {
       const res = await authJsonFetch(`/api/donor-directory?activeOnly=false${search ? `&search=${encodeURIComponent(search)}` : ""}`);
-      const data = res.ok ? await readJsonSafe<Giver[]>(res) : null;
-      setGivers(data ?? []);
+      const data = await readJsonSafe<any>(res);
+      setRefused(res.status === 403 ? (data?.message ?? "You don't have access to the directory.") : "");
+      setGivers(res.ok && Array.isArray(data) ? data : []);
     } finally {
       setLoading(false);
     }
@@ -88,7 +90,8 @@ export default function DonorDirectoryPage() {
 
   return (
     <AppLayout title={label}>
-      <div className="flex flex-col sm:flex-row justify-between gap-4 mb-6">
+      {refused && <p className="mb-4 text-muted-foreground">{refused}</p>}
+      <div className={`flex flex-col sm:flex-row justify-between gap-4 mb-6 ${refused ? "hidden" : ""}`}>
         <div className="relative w-full max-w-sm">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input placeholder="Search by name or email..." className="pl-9 bg-card" value={search} onChange={(e) => setSearch(e.target.value)} />

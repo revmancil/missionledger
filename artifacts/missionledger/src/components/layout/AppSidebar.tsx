@@ -5,7 +5,7 @@ import {
   Banknote, ClipboardList, RefreshCcw, Wand2, Scale, CalendarCheck,
   ChevronDown, ArrowLeftRight, Shield, AlertTriangle, CheckCircle2,
   CreditCard, PenLine, X, Heart, Target, SlidersHorizontal, Presentation, Users,
-  Receipt, FileText, FileCheck2, Upload,
+  Receipt, FileText, FileCheck2, Upload, Contact,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useEntitlements } from "@/hooks/use-entitlements";
@@ -38,6 +38,12 @@ const navGroups = [
       { href: "/reports", label: "Reports", icon: BarChart3 },
       { href: "/custom-reports", label: "Custom Reports", icon: SlidersHorizontal },
       { href: "/budget", label: "Budget Manager", icon: Target },
+    ]
+  },
+  {
+    label: "People",
+    items: [
+      { href: "/members", label: "Members", icon: Contact },
     ]
   },
   {
@@ -94,7 +100,7 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
   const [location] = useLocation();
   const { user, logout, myOrgs, switchOrg, isPlatformAdmin, isImpersonating, exitImpersonation } = useAuth();
   const [switching, setSwitching] = useState(false);
-  const { enterprise, financeAccess } = useEntitlements();
+  const { enterprise, financeAccess, memberAccess, hidesGivers } = useEntitlements();
   const canManageUsers = isPlatformAdmin || user?.role === "MASTER_ADMIN" || user?.role === "ADMIN";
   const isBoardRole = user?.role === "OFFICER";
   const boardAllowed = new Set([
@@ -247,16 +253,25 @@ export function AppSidebar({ isOpen, onClose }: AppSidebarProps) {
             </div>
           </div>
         )}
-        {navGroups.map((group) => (
+        {navGroups
+          .map((group) => ({
+            ...group,
+            items: group.items
+              .filter((item) => !isBoardRole || boardAllowed.has(item.href))
+              .filter((item) => !ENTERPRISE_FINANCE_PAGES.has(item.href) || (enterprise && financeAccess))
+              .filter((item) => item.href !== "/members" || (enterprise && memberAccess))
+              // Members replaces the directory, and pledges name who gave.
+              .filter((item) => item.href !== "/donor-directory" || !enterprise || (!memberAccess && !hidesGivers))
+              .filter((item) => item.href !== "/pledges" || !hidesGivers),
+          }))
+          .filter((group) => group.items.length > 0)
+          .map((group) => (
           <div key={group.label}>
             <h3 className="px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
               {group.label}
             </h3>
             <div className="space-y-1">
-              {group.items
-                .filter((item) => !isBoardRole || boardAllowed.has(item.href))
-                .filter((item) => !ENTERPRISE_FINANCE_PAGES.has(item.href) || (enterprise && financeAccess))
-                .map((item) => {
+              {group.items.map((item) => {
                 const isActive = location === item.href;
                 return (
                   <Link

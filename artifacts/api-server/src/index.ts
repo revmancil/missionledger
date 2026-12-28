@@ -626,6 +626,16 @@ async function ensureSchema() {
     `ALTER TABLE organization_users ADD COLUMN IF NOT EXISTS finance_access BOOLEAN NOT NULL DEFAULT FALSE`,
   );
 
+  // Member records. Fatal: requireAuth reads the two permissions on every request.
+  await ensureAlterThrow(
+    "organization_users.member_access",
+    `ALTER TABLE organization_users ADD COLUMN IF NOT EXISTS member_access BOOLEAN NOT NULL DEFAULT FALSE`,
+  );
+  await ensureAlterThrow(
+    "organization_users.pastoral_access",
+    `ALTER TABLE organization_users ADD COLUMN IF NOT EXISTS pastoral_access BOOLEAN NOT NULL DEFAULT FALSE`,
+  );
+
   // password_reset_tokens was added to the Drizzle schema but never carried over
   // into production by any migration or this file, so /forgot-password has been
   // failing with "relation does not exist" since the feature shipped.
@@ -664,6 +674,81 @@ async function ensureSchema() {
   );
   await ensureAlter("donations.donor_id", `ALTER TABLE donations ADD COLUMN IF NOT EXISTS donor_id TEXT`);
   await ensureAlter("pledges.donor_id", `ALTER TABLE pledges ADD COLUMN IF NOT EXISTS donor_id TEXT`);
+
+  // Member records: each giver in the directory can also be a member with a household and groups.
+  await ensureAlterThrow("donors.member_status", `ALTER TABLE donors ADD COLUMN IF NOT EXISTS member_status TEXT NOT NULL DEFAULT 'GIVER'`);
+  await ensureAlterThrow("donors.household_id", `ALTER TABLE donors ADD COLUMN IF NOT EXISTS household_id TEXT`);
+  await ensureAlterThrow("donors.household_role", `ALTER TABLE donors ADD COLUMN IF NOT EXISTS household_role TEXT`);
+  await ensureAlterThrow("donors.birth_date", `ALTER TABLE donors ADD COLUMN IF NOT EXISTS birth_date DATE`);
+  await ensureAlterThrow("donors.join_date", `ALTER TABLE donors ADD COLUMN IF NOT EXISTS join_date DATE`);
+  await ensureAlterThrow("donors.baptism_date", `ALTER TABLE donors ADD COLUMN IF NOT EXISTS baptism_date DATE`);
+  await ensureAlterThrow(
+    "member_households table",
+    `CREATE TABLE IF NOT EXISTS public.member_households (
+      id         TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL,
+      name       TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+  );
+  await ensureAlter("member_households row level security", `ALTER TABLE public.member_households ENABLE ROW LEVEL SECURITY`);
+  await ensureAlterThrow(
+    "member_groups table",
+    `CREATE TABLE IF NOT EXISTS public.member_groups (
+      id         TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL,
+      name       TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+  );
+  await ensureAlter("member_groups row level security", `ALTER TABLE public.member_groups ENABLE ROW LEVEL SECURITY`);
+  await ensureAlterThrow(
+    "member_group_people table",
+    `CREATE TABLE IF NOT EXISTS public.member_group_people (
+      group_id   TEXT NOT NULL,
+      donor_id   TEXT NOT NULL,
+      company_id TEXT NOT NULL,
+      PRIMARY KEY (group_id, donor_id)
+    )`,
+  );
+  await ensureAlter("member_group_people row level security", `ALTER TABLE public.member_group_people ENABLE ROW LEVEL SECURITY`);
+  await ensureAlterThrow(
+    "pastoral_notes table",
+    `CREATE TABLE IF NOT EXISTS public.pastoral_notes (
+      id          TEXT PRIMARY KEY,
+      company_id  TEXT NOT NULL,
+      donor_id    TEXT NOT NULL,
+      note        TEXT NOT NULL,
+      author_id   TEXT NOT NULL,
+      author_name TEXT,
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+  );
+  await ensureAlter("pastoral_notes row level security", `ALTER TABLE public.pastoral_notes ENABLE ROW LEVEL SECURITY`);
+  await ensureAlterThrow(
+    "member_import_batches table",
+    `CREATE TABLE IF NOT EXISTS public.member_import_batches (
+      id         TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL,
+      file_name  TEXT,
+      summary    JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_by TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      undone_at  TIMESTAMPTZ
+    )`,
+  );
+  await ensureAlter("member_import_batches row level security", `ALTER TABLE public.member_import_batches ENABLE ROW LEVEL SECURITY`);
+  await ensureAlterThrow(
+    "member_import_items table",
+    `CREATE TABLE IF NOT EXISTS public.member_import_items (
+      batch_id    TEXT NOT NULL,
+      company_id  TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_id   TEXT NOT NULL,
+      previous    JSONB
+    )`,
+  );
+  await ensureAlter("member_import_items row level security", `ALTER TABLE public.member_import_items ENABLE ROW LEVEL SECURITY`);
 
   // Pledge/giving campaigns (Phase 3) — a named goal individual pledges can roll up under.
   await ensureAlter(

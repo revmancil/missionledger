@@ -6,6 +6,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { isSubscriptionExemptPath, pathIsOrUnder, requestPath } from "./requestPath";
 import { checkSubscriptionIfDue } from "./subscriptionSync";
+import { guardGiverNames } from "./giverPrivacy";
 
 if (!process.env.JWT_SECRET) {
   throw new Error(
@@ -42,6 +43,10 @@ export interface AuthUser {
   impersonatedBy?: string;
   /** Set by requireAuth from the database on every request; never read from or written to the token. */
   financeAccess?: boolean;
+  /** Member profiles, households and groups. Also read on every request. */
+  memberAccess?: boolean;
+  /** Pastoral notes. Only when granted by name, Primary Admins included. */
+  pastoralAccess?: boolean;
   /** Read from the database on every request (and included in the sign-in response); never stored in the token. */
   mustChangePassword?: boolean;
 }
@@ -133,6 +138,8 @@ export async function requireAuth<P = RouteParams>(req: Request<P>, res: Respons
               ou.is_active           AS ou_active,
               ou.is_primary          AS ou_primary,
               ou.finance_access      AS ou_finance,
+              ou.member_access       AS ou_member,
+              ou.pastoral_access     AS ou_pastoral,
               c.is_active            AS c_active,
               c.subscription_status  AS c_subscription_status,
               c.created_at           AS c_created_at,
@@ -195,8 +202,18 @@ export async function requireAuth<P = RouteParams>(req: Request<P>, res: Respons
     ((activeMember && (row.ou_primary === true || row.ou_finance === true)) ||
       (row.u_role === "MASTER_ADMIN" && row.u_company_id === claims.companyId));
 
+  // Member records follow the same rule as finance access. Pastoral notes are never implied.
+  const eligible = !claims.impersonatedBy && role !== "OFFICER";
+  const memberAccess =
+    eligible &&
+    ((activeMember && (row.ou_primary === true || row.ou_member === true)) ||
+      (row.u_role === "MASTER_ADMIN" && row.u_company_id === claims.companyId));
+  const pastoralAccess = eligible && activeMember && row.ou_pastoral === true;
+
   const mustChangePassword = row.u_must_change_password === true;
-  const user: AuthUser = { ...claims, role, isPlatformAdmin, financeAccess, mustChangePassword };
+  const user: AuthUser = {
+    ...claims, role, isPlatformAdmin, financeAccess, memberAccess, pastoralAccess, mustChangePassword,
+  };
 
   if (mustChangePassword) {
     const path = requestPath((req as any).originalUrl);
@@ -267,6 +284,15 @@ export async function requireAuth<P = RouteParams>(req: Request<P>, res: Respons
   }
 
   (req as any).user = user;
+  if (!financeAccess) {
+    try {
+      await guardGiverNames(req as unknown as Request, res);
+    } catch (e) {
+      console.error("requireAuth: could not protect giver names:", e);
+      res.status(503).json({ error: "SERVICE_UNAVAILABLE", message: "Could not load this page. Try again in a moment." });
+      return;
+    }
+  }
   next();
 }
 

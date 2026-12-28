@@ -45,6 +45,7 @@ import ReportsPage from "@/pages/reports";
 import CustomReportsPage from "@/pages/custom-reports";
 import DonorGivingPage from "@/pages/donor-giving";
 import DonorDirectoryPage from "@/pages/donor-directory";
+import MembersPage from "@/pages/members";
 import BillingPage from "@/pages/billing";
 import ForgotPasswordPage from "@/pages/auth/forgot-password";
 import ResetPasswordPage from "@/pages/auth/reset-password";
@@ -160,6 +161,7 @@ function Router() {
       <Route path="/board-report"><SubscriptionGatedRoute component={BoardReportPage} /></Route>
       <Route path="/donor-giving"><SubscriptionGatedRoute component={DonorGivingPage} /></Route>
       <Route path="/donor-directory"><SubscriptionGatedRoute component={DonorDirectoryPage} /></Route>
+      <Route path="/members"><SubscriptionGatedRoute component={MembersPage} /></Route>
       <Route path="/bills"><SubscriptionGatedRoute component={BillsPage} /></Route>
       <Route path="/expenses"><SubscriptionGatedRoute component={ExpensesPage} /></Route>
       <Route path="/master-admin"><Redirect to="/admin" /></Route>

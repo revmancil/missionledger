@@ -1,5 +1,8 @@
 import { Router } from "express";
 import { requireAuth, requireAdmin } from "../lib/auth";
+import { requireEnterprise, requireFinanceAccess } from "../lib/entitlements";
+import { requireGivingAccess } from "../lib/giverPrivacy";
+import { assignGifts, loadGifts, loadPeople, personKey } from "../lib/giving";
 import { pool, db, donors } from "@workspace/db";
 import { eq, and, ilike } from "drizzle-orm";
 
@@ -10,7 +13,7 @@ const router = Router();
  * Returns aggregated donor giving summary for the org.
  * Sources: transactions table (donor_name field) + donations table (donor_name field).
  */
-router.get("/", requireAuth, async (req, res) => {
+router.get("/", requireAuth, requireGivingAccess, async (req, res) => {
   try {
     const { companyId } = (req as any).user;
     const { year } = req.query;
@@ -116,7 +119,7 @@ router.get("/years", requireAuth, async (req, res) => {
  * POST /api/donors/merge
  * Rewrites donor_name on transactions, donations, and pledges from each source to targetName (admin).
  */
-router.post("/merge", requireAuth, requireAdmin, async (req, res) => {
+router.post("/merge", requireAuth, requireAdmin, requireGivingAccess, async (req, res) => {
   try {
     const { companyId } = (req as any).user;
     const body = req.body as { targetName?: string; sourceNames?: unknown };
@@ -197,7 +200,97 @@ router.post("/merge", requireAuth, requireAdmin, async (req, res) => {
  * GET /api/donors/:name/history
  * Returns all gifts for a specific donor (combined from transactions + donations).
  */
-router.get("/:name/history", requireAuth, async (req, res) => {
+/**
+ * GET /api/donors/summary
+ * Giving totals with no names, for people who may see how much came in but not from whom.
+ */
+router.get("/summary", requireAuth, async (req, res) => {
+  try {
+    const { companyId } = (req as any).user;
+    const year = Number(req.query.year) || undefined;
+    const gifts = await loadGifts(companyId, year);
+    const cents = (n: number) => Math.round(n * 100);
+    const group = (key: (g: (typeof gifts)[number]) => string) => {
+      const totals = new Map<string, { total: number; count: number }>();
+      for (const g of gifts) {
+        const t = totals.get(key(g)) ?? { total: 0, count: 0 };
+        totals.set(key(g), { total: t.total + cents(g.amount), count: t.count + 1 });
+      }
+      return [...totals].map(([label, t]) => ({ label, total: t.total / 100, count: t.count }));
+    };
+    res.json({
+      totalGiven: gifts.reduce((s, g) => s + cents(g.amount), 0) / 100,
+      giftCount: gifts.length,
+      giverCount: new Set(gifts.map((g) => personKey(g.name))).size,
+      byFund: group((g) => g.fund ?? "No fund").sort((a, b) => b.total - a.total),
+      byMonth: group((g) => g.date.slice(0, 7)).sort((a, b) => a.label.localeCompare(b.label)),
+    });
+  } catch (error) {
+    console.error("Get giving summary error:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+/**
+ * GET /api/donors/statements?year=
+ * Everyone's gifts for one year, with what needs fixing before statements go out.
+ */
+router.get("/statements", requireAuth, requireEnterprise, requireFinanceAccess, async (req, res) => {
+  try {
+    const { companyId } = (req as any).user;
+    const year = Number(req.query.year);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+      return void res.status(400).json({ error: "Choose the year for the statements." });
+    }
+    const [gifts, people] = await Promise.all([loadGifts(companyId, year), loadPeople(companyId)]);
+
+    type Statement = { name: string; address: string | null; total: number; nonCash: number; gifts: unknown[] };
+    const statements = new Map<string, Statement>();
+    const shared = new Map<string, number>();
+    for (const { gift, person, shared: unclear } of assignGifts(gifts, people)) {
+      if (unclear) {
+        shared.set(gift.name.trim(), (shared.get(gift.name.trim()) ?? 0) + 1);
+        continue;
+      }
+      const key = person ? person.id : `name:${personKey(gift.name)}`;
+      const s = statements.get(key)
+        ?? { name: person?.name ?? gift.name.trim(), address: person?.address ?? null, total: 0, nonCash: 0, gifts: [] };
+      statements.set(key, s);
+      // A church doesn't put a value on a non-cash gift, so it is listed but not added in.
+      const nonCash = gift.type === "IN_KIND";
+      if (nonCash) s.nonCash += 1;
+      else s.total = Math.round((s.total + gift.amount) * 100) / 100;
+      s.gifts.push({ date: gift.date, amount: nonCash ? null : gift.amount, type: gift.type, fund: gift.fund });
+    }
+    const givers = [...statements.values()].sort((a, b) => a.name.localeCompare(b.name));
+
+    const { rows: unnamed } = await pool.query(
+      `SELECT COUNT(*)::int AS count, COALESCE(SUM(t.amount), 0)::float8 AS total
+         FROM transactions t
+         LEFT JOIN chart_of_accounts c ON c.id::text = t.chart_account_id::text
+        WHERE t.company_id = $1 AND t.is_void = false AND t.transaction_type::text = 'CREDIT'
+          AND EXTRACT(YEAR FROM t.date) = $2 AND (c.coa_type::text = 'INCOME' OR t.is_split)
+          AND COALESCE(TRIM(t.donor_name), '') = ''
+          AND NOT EXISTS (SELECT 1 FROM donations d WHERE d.transaction_id::text = t.id::text AND d.company_id = t.company_id)`,
+      [companyId, year],
+    );
+
+    res.json({
+      year,
+      givers,
+      warnings: {
+        missingAddress: givers.filter((g) => !g.address?.trim()).map((g) => g.name),
+        sharedNames: [...shared].map(([name, count]) => ({ name, gifts: count })),
+        unnamedDeposits: unnamed[0],
+      },
+    });
+  } catch (error) {
+    console.error("Get statements error:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+router.get("/:name/history", requireAuth, requireGivingAccess, async (req, res) => {
   try {
     const { companyId } = (req as any).user;
     const donorName = decodeURIComponent(req.params.name);
