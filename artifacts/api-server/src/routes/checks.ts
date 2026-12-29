@@ -16,7 +16,7 @@ import { generateGlEntries, voidGlEntries } from "../lib/gl";
 import { recomputeBankBalanceFromTransactions as recomputeBankBalance } from "../lib/bankBalance";
 import { getClosedUntil, isInClosedPeriod, closedUntilLabel } from "../lib/periodLock";
 import { releaseCheck, refreshBillStatus } from "../lib/checks";
-import { movePaycheck } from "../lib/paychecks";
+import { movePaycheck, filedPaycheckMessage } from "../lib/paychecks";
 import { logAudit } from "../lib/audit";
 
 const router = Router();
@@ -600,6 +600,8 @@ router.post("/:id/void", ...write, async (req, res) => {
     const user = userOf(req);
     const { companyId } = user;
     const { check, tx } = await openCheck(companyId, req.params.id);
+    const filedQuarter = await filedPaycheckMessage(companyId, String(check.transaction_id));
+    if (filedQuarter) throw new CheckError(filedQuarter, 409, "FILED");
     if (tx && !tx.isVoid) {
       await db
         .update(transactions)

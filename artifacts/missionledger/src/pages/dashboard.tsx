@@ -17,6 +17,7 @@ import { useFinancialSync } from "@/lib/financial-sync";
 import { Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { is501c3Oriented } from "@/lib/org-terminology";
+import { PayrollReminders } from "@/components/PayrollReminders";
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -327,6 +328,7 @@ export default function Dashboard() {
 
   return (
     <AppLayout title="Executive Dashboard">
+      <PayrollReminders />
       {registrationInfo && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm">
           <div className="font-medium text-emerald-800">Registration Complete</div>

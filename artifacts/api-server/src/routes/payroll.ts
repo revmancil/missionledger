@@ -18,6 +18,7 @@ import { generateGlEntries, voidGlEntries } from "../lib/gl";
 import { recomputeBankBalanceFromTransactions as recomputeBankBalance } from "../lib/bankBalance";
 import { getClosedUntil, isInClosedPeriod, closedUntilLabel } from "../lib/periodLock";
 import { releaseCheck, writtenCheckFor } from "../lib/checks";
+import { filedQuarterMessage } from "../lib/paychecks";
 import { encryptSecret, isEncryptionConfigured } from "../lib/secretBox";
 import { maskStoredTaxId } from "../lib/taxId";
 import { TAX_YEARS, PayError, figuresFor, paycheck, type PayInput, type PayProfile, type PaycheckAmounts } from "../lib/payrollTax";
@@ -28,9 +29,9 @@ import {
 const router = Router();
 router.use(requireAuth, requireAdmin, requireFinanceAccess, requireEnterprise);
 
-const userOf = (req: Request<any>) => (req as any).user as AuthUser;
+export const userOf = (req: Request<any>) => (req as any).user as AuthUser;
 
-function fail(res: Response, err: unknown, what: string): void {
+export function fail(res: Response, err: unknown, what: string): void {
   if (err instanceof CheckError) return void res.status(err.status).json({ error: err.message, code: err.code });
   if (err instanceof PayError) return void res.status(400).json({ error: err.message });
   console.error(`[payroll] ${what} failed:`, (err as Error).message);
@@ -39,14 +40,14 @@ function fail(res: Response, err: unknown, what: string): void {
 
 // ── Reading what was typed ──────────────────────────────────────────────────
 
-const text = (value: unknown, max: number) => String(value ?? "").trim().slice(0, max);
+export const text = (value: unknown, max: number) => String(value ?? "").trim().slice(0, max);
 
-const isDay = (value: unknown): value is string =>
+export const isDay = (value: unknown): value is string =>
   typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
   !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
 
 /** Dollars as typed, to whole cents. */
-function money(value: unknown, label: string): number {
+export function money(value: unknown, label: string): number {
   if (value === undefined || value === null || value === "") return 0;
   const n = Number(value);
   if (!Number.isFinite(n) || n < 0 || n > 10_000_000 || Math.abs(n * 100 - Math.round(n * 100)) > 1e-6) {
@@ -55,7 +56,7 @@ function money(value: unknown, label: string): number {
   return Math.round(n * 100);
 }
 
-function count(value: unknown, label: string, most: number): number {
+export function count(value: unknown, label: string, most: number): number {
   const n = Number(value || 0);
   if (!Number.isFinite(n) || n < 0 || n > most) throw new PayError(`${label} must be between 0 and ${most}.`);
   return Math.round(n * 100) / 100;
@@ -68,7 +69,7 @@ function choice<T extends string>(value: unknown, allowed: readonly T[], label: 
 
 // ── Settings ────────────────────────────────────────────────────────────────
 
-interface Settings {
+export interface Settings {
   bankAccountId?: string;
   wagesAccountId?: string;
   housingAccountId?: string;
@@ -78,6 +79,8 @@ interface Settings {
   deductionsAccountId?: string;
   fundId?: string;
   elected8274?: boolean;
+  /** The IRS has the church on the twice-a-week deposit schedule. */
+  semiweekly?: boolean;
 }
 
 const ACCOUNT_SETTINGS = [
@@ -89,7 +92,7 @@ const ACCOUNT_SETTINGS = [
   ["deductionsAccountId", "LIABILITY", "Deductions payable"],
 ] as const;
 
-async function loadSettings(companyId: string): Promise<Settings> {
+export async function loadSettings(companyId: string): Promise<Settings> {
   const { rows } = await pool.query(`SELECT data FROM payroll_settings WHERE company_id = $1`, [companyId]);
   return (rows[0]?.data ?? {}) as Settings;
 }
@@ -102,7 +105,7 @@ async function activeAccounts(companyId: string) {
     .sort((a, b) => a.code.localeCompare(b.code));
 }
 
-async function payingBanks(companyId: string) {
+export async function payingBanks(companyId: string) {
   const rows = await db.select().from(bankAccounts).where(eq(bankAccounts.companyId, companyId));
   return rows.filter((b) => !/credit/i.test(b.accountType));
 }
@@ -132,7 +135,7 @@ router.put("/settings", async (req, res) => {
     const [accounts, banks, fundRows] = await Promise.all([
       activeAccounts(companyId), payingBanks(companyId), db.select().from(funds).where(eq(funds.companyId, companyId)),
     ]);
-    const next: Settings = { elected8274: body.elected8274 === true };
+    const next: Settings = { elected8274: body.elected8274 === true, semiweekly: body.semiweekly === true };
     for (const [key, type, label] of ACCOUNT_SETTINGS) {
       if (!body[key]) continue;
       const account = accounts.find((a) => a.id === String(body[key]));
@@ -336,7 +339,7 @@ interface Filed {
 }
 
 /** One year's paychecks, oldest first. */
-async function filed(companyId: string, year: number): Promise<Filed[]> {
+export async function filed(companyId: string, year: number): Promise<Filed[]> {
   const { rows } = await pool.query(
     `SELECT p.id, p.run_id AS "runId", p.employee_id AS "employeeId", p.employee_name AS "employeeName",
             to_char(p.pay_date, 'YYYY-MM-DD') AS "payDate", to_char(p.period_start, 'YYYY-MM-DD') AS "periodStart",
@@ -367,6 +370,8 @@ async function calculate(companyId: string, body: any): Promise<Payday> {
   if (periodEnd < periodStart) throw new PayError("The pay period ends before it starts.");
   const year = Number(payDate.slice(0, 4));
   figuresFor(year);
+  const locked = await filedQuarterMessage(companyId, payDate);
+  if (locked) throw new CheckError(locked, 409, "FILED");
   if (!Array.isArray(entries) || entries.length === 0 || entries.length > 200) throw new PayError("Choose who is being paid.");
 
   const [staff, settings, earlier] = await Promise.all([employees(companyId), loadSettings(companyId), filed(companyId, year)]);
@@ -585,6 +590,10 @@ router.post("/void", async (req, res) => {
     if (!rows.length) return void res.status(404).json({ error: "No paychecks were chosen." });
 
     // All are checked before any is voided.
+    for (const day of new Set(rows.map((r) => r.payDate as string))) {
+      const locked = await filedQuarterMessage(companyId, day);
+      if (locked) throw new CheckError(locked, 409, "FILED");
+    }
     const closedUntil = await getClosedUntil(companyId);
     const open: { id: string; bankAccountId: string | null }[] = [];
     for (const row of rows) {

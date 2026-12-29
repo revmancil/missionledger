@@ -1589,7 +1589,43 @@ async function ensureSchema() {
     "payroll_checks lookup",
     `CREATE INDEX IF NOT EXISTS payroll_checks_register_idx ON public.payroll_checks (company_id, transaction_id)`,
   );
-  for (const table of ["payroll_settings", "payroll_employees", "payroll_checks"]) {
+  // Tax deposits and Form 941. Editing and voiding register rows look here too.
+  await ensureAlterThrow(
+    "payroll_deposits table",
+    `CREATE TABLE IF NOT EXISTS public.payroll_deposits (
+       id             TEXT PRIMARY KEY,
+       company_id     TEXT NOT NULL,
+       period         TEXT NOT NULL,
+       amount         INTEGER NOT NULL,
+       deposit_date   DATE NOT NULL,
+       confirmation   TEXT,
+       transaction_id TEXT NOT NULL,
+       created_by     TEXT,
+       created_at     TIMESTAMP NOT NULL DEFAULT NOW()
+     )`,
+  );
+  await ensureAlterThrow(
+    "payroll_outside table",
+    `CREATE TABLE IF NOT EXISTS public.payroll_outside (
+       company_id TEXT NOT NULL,
+       period     TEXT NOT NULL,
+       data       JSONB NOT NULL,
+       PRIMARY KEY (company_id, period)
+     )`,
+  );
+  await ensureAlterThrow(
+    "payroll_filings table",
+    `CREATE TABLE IF NOT EXISTS public.payroll_filings (
+       company_id TEXT NOT NULL,
+       year       INTEGER NOT NULL,
+       quarter    INTEGER NOT NULL,
+       filed_date DATE NOT NULL,
+       lines      JSONB NOT NULL,
+       filed_by   TEXT,
+       PRIMARY KEY (company_id, year, quarter)
+     )`,
+  );
+  for (const table of ["payroll_settings", "payroll_employees", "payroll_checks", "payroll_deposits", "payroll_outside", "payroll_filings"]) {
     await ensureAlter(`${table} row level security`, `ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`);
   }
 

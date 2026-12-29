@@ -46,7 +46,8 @@ const cents = (n: number) => Math.round(Number(n) * 100);
 
 /**
  * Finds which bank lines are checks already in the register, so they aren't entered twice.
- * A match needs the same bank account, check number and amount.
+ * A match needs the same bank account, check number and amount. Payroll paid without a printed
+ * check, and payroll tax deposits, have no number, so those go by amount and a date close by.
  */
 export async function matchRegisterChecks(
   companyId: string,
@@ -58,8 +59,9 @@ export async function matchRegisterChecks(
   const wanted = lines
     .map((line, index) => ({ line, index, number: normalizeCheckNumber(line.checkNumber) }))
     .filter((w) => w.number !== null && w.line.type === "DEBIT");
-  if (wanted.length === 0) return { matches, warnings };
-
+  const used = new Set<string>();
+  const wrongAmount = new Set<number>();
+  if (wanted.length > 0) {
   const { rows } = await pool.query(
     `SELECT id::text AS id, ltrim(trim(check_number), '#0') AS number, amount::float8 AS amount, date
        FROM transactions
@@ -70,7 +72,6 @@ export async function matchRegisterChecks(
     [companyId, bankAccountId, [...new Set(wanted.map((w) => w.number))]],
   );
 
-  const used = new Set<string>();
   for (const { line, index, number } of wanted) {
     // Written up to a year before it cleared; a few days' grace for dates entered late.
     const sameNumber = rows.filter((r) => {
@@ -82,9 +83,35 @@ export async function matchRegisterChecks(
       used.add(exact.id);
       matches.set(index, exact.id);
     } else if (sameNumber.length > 0) {
+      wrongAmount.add(index);
       warnings.push(
         `Check ${number} cleared for $${line.amount.toFixed(2)}, but the register shows $${Number(sameNumber[0].amount).toFixed(2)}. Compare them with the bank statement.`,
       );
+    }
+  }
+  }
+
+  const rest = lines
+    .map((line, index) => ({ line, index }))
+    .filter(({ line, index }) => line.type === "DEBIT" && !matches.has(index) && !wrongAmount.has(index));
+  if (rest.length === 0) return { matches, warnings };
+  // Rows the bank feed has already claimed for one of its lines can't be claimed again.
+  const { rows: payroll } = await pool.query(
+    `SELECT t.id::text AS id, t.amount::float8 AS amount, t.date FROM transactions t
+      WHERE t.company_id = $1 AND t.bank_account_id = $2 AND t.is_void = FALSE AND t.transaction_type::text = 'DEBIT'
+        AND t.import_line_kind IN ('PAYROLL', 'PAYROLL_TAX') AND COALESCE(t.check_number, '') = ''
+        AND NOT EXISTS (SELECT 1 FROM check_bank_matches m
+                         WHERE m.company_id = t.company_id::text AND m.transaction_id = t.id::text)`,
+    [companyId, bankAccountId],
+  );
+  for (const { line, index } of rest) {
+    const apart = (r: { date: string | Date }) => line.date.getTime() - new Date(r.date).getTime();
+    const [nearest] = payroll
+      .filter((r) => !used.has(r.id) && cents(r.amount) === cents(line.amount) && apart(r) >= -3 * DAY_MS && apart(r) <= 10 * DAY_MS)
+      .sort((a, b) => Math.abs(apart(a)) - Math.abs(apart(b)));
+    if (nearest) {
+      used.add(nearest.id);
+      matches.set(index, nearest.id);
     }
   }
   return { matches, warnings };

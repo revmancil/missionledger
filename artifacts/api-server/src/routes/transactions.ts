@@ -23,7 +23,7 @@ import { getClosedUntil, isInClosedPeriod, closedUntilLabel } from "../lib/perio
 import {
   checkNumberFromText, normalizeCheckNumber, matchRegisterChecks, markChecksCleared, writtenCheckFor, releaseCheck,
 } from "../lib/checks";
-import { isPaycheck } from "../lib/paychecks";
+import { payrollRecordFor, filedPaycheckMessage } from "../lib/paychecks";
 import { stringifyJsonForApi } from "../lib/jsonSafe";
 import { listTransactionRowsForCompany, loadSplitRowsByTransactionIds } from "../lib/transactionList";
 import { recomputeBankBalanceFromTransactions as recomputeBankBalance } from "../lib/bankBalance";
@@ -296,7 +296,7 @@ async function commitStatementImportRows(
       parseErrors: parseErrors.slice(0, 40),
       parseErrorsTruncated: parseErrors.length > 40,
       message: matchedChecks
-        ? `Marked ${matchedChecks} check(s) already in the register as cleared. Nothing new to add.`
+        ? `Marked ${matchedChecks} payment(s) already in the register as cleared. Nothing new to add.`
         : "No new transactions to import (duplicates, locked period, or empty).",
     };
   }
@@ -909,9 +909,12 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
     if (existing.isVoid) return void res.status(400).json({ error: "Cannot edit a voided transaction" });
 
     // A paycheck's amounts also feed tax totals. Marking it cleared uses PATCH /:id/status.
-    if (await isPaycheck(companyId, existing.id)) {
+    const payrollRecord = await payrollRecordFor(companyId, existing.id);
+    if (payrollRecord) {
       return void res.status(409).json({
-        error: "This is a paycheck, so it can't be edited. To change it, void it on the Payroll page and pay it again.",
+        error: payrollRecord === "paycheck"
+          ? "This is a paycheck, so it can't be edited. To change it, void it on the Payroll page and pay it again."
+          : "This is a payroll tax deposit, so it can't be edited. To change it, void it on the Payroll page and record it again.",
         code: "PAYCHECK",
       });
     }
@@ -1114,7 +1117,7 @@ router.delete("/:id", requireAuth, requireAdmin, async (req, res) => {
     }
 
     const written = await writtenCheckFor(companyId, existing.id);
-    if (written || (await isPaycheck(companyId, existing.id))) {
+    if (written || (await payrollRecordFor(companyId, existing.id))) {
       if ((req as any).user.financeAccess !== true) {
         return void res.status(403).json({ error: "Voiding a check requires finance access." });
       }
@@ -1122,6 +1125,9 @@ router.delete("/:id", requireAuth, requireAdmin, async (req, res) => {
         return void res.status(409).json({ error: "The register shows the bank has paid this check, so it can't be voided." });
       }
     }
+
+    const filedQuarter = await filedPaycheckMessage(companyId, existing.id);
+    if (filedQuarter) return void res.status(409).json({ error: filedQuarter, code: "FILED" });
 
     const pairId = existing.transferPairTransactionId;
     const idsToVoid = pairId ? [existing.id, pairId] : [existing.id];

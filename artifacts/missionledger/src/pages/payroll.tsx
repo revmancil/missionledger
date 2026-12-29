@@ -1,4 +1,4 @@
-/** Payroll: paydays, past paychecks, staff and setup. The server does all the math. */
+/** Payroll: paydays, paychecks, tax deposits, Form 941, staff and setup. The server does all the math. */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -7,26 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { authJsonFetch, readJsonSafe } from "@/lib/auth-fetch";
+import { api, ApiError, money, usDate, CARD, HEAD, SELECT } from "@/lib/payrollApi";
+import { PayrollReminders } from "@/components/PayrollReminders";
+import { DepositsTab, Return941Tab } from "@/pages/payroll-taxes";
 import { checksPdf, type CheckLayout, type PrintableCheck } from "@/lib/checkPdf";
 import { payStubsPdf, type PayStub, type StubAmounts } from "@/lib/payStubPdf";
 import { useEntitlements } from "@/hooks/use-entitlements";
-
-class ApiError extends Error {
-  constructor(message: string, readonly code?: string) {
-    super(message);
-  }
-}
-
-async function api<T>(url: string, method = "GET", body?: unknown): Promise<T> {
-  const res = await authJsonFetch(url, {
-    method,
-    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
-  });
-  const data = await readJsonSafe<any>(res);
-  if (!res.ok) throw new ApiError(data?.message ?? data?.error ?? "Something went wrong. Try again.", data?.code);
-  return data as T;
-}
 
 interface Account { id: string; code: string; name: string; type: "EXPENSE" | "LIABILITY" }
 interface Setup {
@@ -48,12 +34,6 @@ interface Paycheck extends PayStub {
   bankStatus: string | null;
   void: boolean;
 }
-
-const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
-const usDate = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(0, 4)}`;
-const SELECT = "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm";
-const CARD = "rounded-xl border border-border bg-card p-4";
-const HEAD = "border-b border-border text-left text-xs uppercase tracking-wider text-muted-foreground";
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -114,6 +94,13 @@ function SetupTab({ setup }: { setup: Setup }) {
         <span>
           The church filed Form 8274 to opt out of employer Social Security and Medicare. No one has them withheld; staff pay
           them on their own tax returns. Check this only if the form was filed.
+        </span>
+      </label>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-1" checked={form.semiweekly === true} onChange={(e) => set("semiweekly", e.target.checked)} />
+        <span>
+          The church deposits payroll taxes twice a week. This applies only if it reported more than $50,000 on its Forms 941
+          in the IRS lookback period (for 2027, July 2025 through June 2026). Most churches deposit monthly.
         </span>
       </label>
       <Button disabled={save.isPending} onClick={() => save.mutate()}>Save setup</Button>
@@ -417,8 +404,8 @@ function PaydayTab({ people, setup }: { people: Person[]; setup: Setup }) {
           </p>
           {preview.checks.some((c) => c.method === "OTHER") && (
             <p className="text-sm text-muted-foreground">
-              For anyone not paid by printed check, pay them yourself. When you import the bank statement, don't add that
-              payment a second time.
+              For anyone not paid by printed check, pay them yourself. The bank import recognizes a transfer for the same
+              amount around the pay date, so it isn't added twice.
             </p>
           )}
           <Button disabled={record.isPending} onClick={() => record.mutate()}>
@@ -515,14 +502,19 @@ export default function PayrollPage() {
         {(setup.error || people.error) && <p className="text-sm text-destructive">{((setup.error ?? people.error) as Error).message}</p>}
         {setup.data && people.data && (
           <Tabs defaultValue="payday">
+            <div className="mb-3"><PayrollReminders link={false} /></div>
             <TabsList>
               <TabsTrigger value="payday">Payday</TabsTrigger>
               <TabsTrigger value="paychecks">Paychecks</TabsTrigger>
+              <TabsTrigger value="deposits">Tax deposits</TabsTrigger>
+              <TabsTrigger value="f941">Form 941</TabsTrigger>
               <TabsTrigger value="staff">Staff</TabsTrigger>
               <TabsTrigger value="setup">Setup</TabsTrigger>
             </TabsList>
             <TabsContent value="payday"><PaydayTab people={people.data} setup={setup.data} /></TabsContent>
             <TabsContent value="paychecks"><PaychecksTab /></TabsContent>
+            <TabsContent value="deposits"><DepositsTab /></TabsContent>
+            <TabsContent value="f941"><Return941Tab /></TabsContent>
             <TabsContent value="staff"><StaffTab people={people.data} setup={setup.data} /></TabsContent>
             <TabsContent value="setup"><SetupTab setup={setup.data} /></TabsContent>
           </Tabs>

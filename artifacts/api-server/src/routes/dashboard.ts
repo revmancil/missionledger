@@ -107,7 +107,7 @@ router.get("/", requireAuth, async (req, res) => {
 
     // Simple (non-split) expense transactions
     for (const t of activeTx) {
-      if (t.type === "DEBIT" && !t.isSplit && t.chartAccountId) {
+      if (t.type === "DEBIT" && !t.isSplit && t.chartAccountId && t.importLineKind !== "PAYROLL_TAX") {
         spendMap[t.chartAccountId] = (spendMap[t.chartAccountId] ?? 0) + t.amount;
       }
     }
@@ -214,7 +214,7 @@ router.get("/", requireAuth, async (req, res) => {
     for (const t of activeTx) {
       const d = t.date instanceof Date ? t.date : new Date(t.date);
       if (t.type !== "DEBIT" || d < ytdStart) continue;
-      if (!t.isSplit && t.chartAccountId) {
+      if (!t.isSplit && t.chartAccountId && t.importLineKind !== "PAYROLL_TAX") {
         ytdSpendMap[t.chartAccountId] = (ytdSpendMap[t.chartAccountId] ?? 0) + t.amount;
       }
     }
@@ -335,7 +335,7 @@ router.get("/spending-by-category", requireAuth, async (req, res) => {
 
     // Simple (non-split) debit transactions
     for (const t of activeTx) {
-      if (t.type === "DEBIT" && !t.isSplit && t.chartAccountId) {
+      if (t.type === "DEBIT" && !t.isSplit && t.chartAccountId && t.importLineKind !== "PAYROLL_TAX") {
         spendMap[t.chartAccountId] = (spendMap[t.chartAccountId] ?? 0) + t.amount;
       }
     }

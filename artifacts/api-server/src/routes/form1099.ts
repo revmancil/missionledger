@@ -133,7 +133,8 @@ async function loadPayments(companyId: string, year: number): Promise<PaymentInp
         AND t.transaction_type::text = 'DEBIT'
         AND t.is_void = FALSE AND t.transaction_status::text <> 'VOID'
         AND t.transfer_pair_transaction_id IS NULL AND t.exclude_from_gl = FALSE
-        AND t.import_line_kind IS DISTINCT FROM 'PAYROLL'`,
+        AND t.import_line_kind IS DISTINCT FROM 'PAYROLL'
+        AND t.import_line_kind IS DISTINCT FROM 'PAYROLL_TAX'`,
     range,
   );
   const expenseRows = pool.query(
@@ -397,7 +398,7 @@ const FILER_FIELDS: [keyof FilerDetails, string, number][] = [
 ];
 
 /** What has been saved for filing, or a starting point from the organization's own record. */
-async function loadFiler(companyId: string): Promise<{ filer: FilerDetails; saved: boolean }> {
+export async function loadFiler(companyId: string): Promise<{ filer: FilerDetails; saved: boolean }> {
   const { rows } = await pool.query(
     `SELECT ${FILER_FIELDS.map(([key, column]) => `${column} AS "${key}"`).join(", ")}
        FROM filer_1099_details WHERE company_id = $1`,

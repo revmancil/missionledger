@@ -62,6 +62,7 @@ const transactionRowBase = {
   journalEntryId: transactions.journalEntryId,
   plaidTransactionId: transactions.plaidTransactionId,
   isVoid: transactions.isVoid,
+  importLineKind: transactions.importLineKind,
   donorName: transactions.donorName,
   functionalType: transactions.functionalType,
   transactionFingerprint: transactions.transactionFingerprint,
