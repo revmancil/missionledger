@@ -24,7 +24,7 @@ export async function loadGifts(companyId: string, year?: number): Promise<Gift[
             to_char(d.date, 'YYYY-MM-DD') AS date, d.type::text AS type, f.name AS fund
        FROM donations d
        LEFT JOIN funds f ON f.id::text = d.fund_id::text
-      WHERE d.company_id = $1 AND COALESCE(TRIM(d.donor_name), '') <> '' ${inYear("d.date")}
+      WHERE d.company_id::text = $1 AND COALESCE(TRIM(d.donor_name), '') <> '' ${inYear("d.date")}
         AND (d.transaction_id IS NULL OR EXISTS (
               SELECT 1 FROM transactions t WHERE t.id::text = d.transaction_id::text AND t.is_void = false))
      UNION ALL
@@ -32,9 +32,9 @@ export async function loadGifts(companyId: string, year?: number): Promise<Gift[
             CASE WHEN COALESCE(t.check_number, '') <> '' THEN 'CHECK' END, f.name
        FROM transactions t
        LEFT JOIN funds f ON f.id::text = t.fund_id::text
-      WHERE t.company_id = $1 AND t.is_void = false AND t.transaction_type::text = 'CREDIT'
+      WHERE t.company_id::text = $1 AND t.is_void = false AND t.transaction_type::text = 'CREDIT'
         AND COALESCE(TRIM(t.donor_name), '') <> '' ${inYear("t.date")}
-        AND NOT EXISTS (SELECT 1 FROM donations d WHERE d.transaction_id::text = t.id::text AND d.company_id = t.company_id)
+        AND NOT EXISTS (SELECT 1 FROM donations d WHERE d.transaction_id::text = t.id::text AND d.company_id::text = t.company_id::text)
       ORDER BY date, id`,
     params,
   );

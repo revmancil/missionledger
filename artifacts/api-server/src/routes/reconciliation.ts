@@ -6,6 +6,7 @@ import {
 import { eq, and, desc, inArray } from "drizzle-orm";
 import { requireAuth, requireAdmin } from "../lib/auth";
 import { foreignIdError } from "../lib/ownership";
+import { requireGivingAccess } from "../lib/giverPrivacy";
 import { parseYmdToUtcNoon, isOnOrBeforeUtcYmd } from "../lib/safeIso";
 
 function serializeRecon(r: any) {
@@ -359,7 +360,8 @@ router.post("/:id/statement", requireAuth, requireAdmin, async (req, res) => {
 });
 
 // ── GET /:id/statement — download attached statement ──────────────────────────
-router.get("/:id/statement", requireAuth, async (req, res) => {
+// A bank statement names who paid, so it follows the same rule as giver names.
+router.get("/:id/statement", requireAuth, requireGivingAccess, async (req, res) => {
   try {
     const { companyId } = (req as any).user;
     const result = await db.select().from(reconciliations)

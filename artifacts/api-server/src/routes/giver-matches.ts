@@ -66,8 +66,8 @@ router.get("/zelle", async (req, res) => {
                 COUNT(t.id)::int AS count, COALESCE(SUM(t.amount), 0)::float8 AS total,
                 to_char(MIN(t.date), 'YYYY-MM-DD') AS first, to_char(MAX(t.date), 'YYYY-MM-DD') AS last
            FROM giver_matches m
-           LEFT JOIN donors d ON d.id::text = m.donor_id AND d.company_id = m.company_id
-           LEFT JOIN transactions t ON t.giver_match_id = m.id AND t.company_id = m.company_id AND t.is_void = false
+           LEFT JOIN donors d ON d.id::text = m.donor_id AND d.company_id::text = m.company_id::text
+           LEFT JOIN transactions t ON t.giver_match_id = m.id AND t.company_id::text = m.company_id::text AND t.is_void = false
           WHERE m.company_id = $1
           GROUP BY m.id, m.bank_key, m.bank_name, m.not_gift, d.name`,
         [companyId],

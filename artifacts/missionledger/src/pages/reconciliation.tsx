@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { toast } from "sonner";
 import { Pager, usePaged } from "@/components/Pager";
 import { format, parseISO } from "date-fns";
 import {
@@ -703,7 +704,11 @@ function WorkspaceScreen({
                 <button
                   onClick={async () => {
                     const res = await api(`${BASE}api/reconciliation/${recon.id}/statement`);
-                    if (!res.ok) return;
+                    if (!res.ok) {
+                      const body = await res.json().catch(() => null);
+                      toast.error(body?.message ?? "The statement couldn't be opened.");
+                      return;
+                    }
                     const blob = await res.blob();
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement("a");

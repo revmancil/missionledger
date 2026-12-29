@@ -929,9 +929,12 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
       }
     }
 
+    // Someone who can't see who gave is editing a blanked-out deposit: keep what is really there.
+    const keepGiver = !!res.locals.hiddenGiftIds && existing.type === "CREDIT";
+
     // ── Fingerprint update + duplicate check ────────────────────────────────
     const effectiveDateVal = date ? new Date(`${String(date).slice(0, 10)}T12:00:00.000Z`) : existing.date;
-    const effectivePayee   = payee ?? existing.payee;
+    const effectivePayee   = keepGiver ? existing.payee : payee ?? existing.payee;
     const newFingerprint = buildFingerprint(effectiveAmount, effectiveDateVal, effectivePayee);
     // Only when date, amount or payee change: re-filing one of two identical statement lines is fine.
     const dup = newFingerprint === existing.transactionFingerprint
@@ -944,9 +947,6 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
         existingId: dup.id,
       });
     }
-
-    // Someone who can't see who gave is editing a blanked-out deposit: keep what is really there.
-    const keepGiver = !!res.locals.hiddenGiftIds && existing.type === "CREDIT";
 
     // ── Atomic DB transaction ────────────────────────────────────────────────
     const updated = await db.transaction(async (trx) => {
@@ -973,6 +973,21 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
         })
         .where(and(eq(transactions.id, req.params.id), eq(transactions.companyId, companyId)))
         .returning();
+      // Split notes are blank on their screen too, so carry the real ones across.
+      const before = keepGiver
+        ? await trx.select().from(transactionSplits).where(eq(transactionSplits.transactionId, row.id))
+        : [];
+      before.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+      // Match on account and amount, then amount alone (re-coded), then position (amount changed).
+      const unused = new Set(before);
+      const realMemo = (s: any, i: number): string | null => {
+        const sameAmount = [...unused].filter((b) => Math.abs(b.amount - Number(s.amount)) < 0.005);
+        const found = sameAmount.find((b) => b.chartAccountId === (s.chartAccountId ?? null))
+          ?? sameAmount[0]
+          ?? (before[i] && unused.has(before[i]!) ? before[i] : undefined);
+        if (found) unused.delete(found);
+        return found?.memo ?? null;
+      };
       await trx.delete(transactionSplits).where(eq(transactionSplits.transactionId, row.id));
       if (isSplit) {
         for (let i = 0; i < rawSplits.length; i++) {
@@ -984,7 +999,7 @@ router.put("/:id", requireAuth, requireAdmin, async (req, res) => {
             vendorId: s.vendorId ?? null,
             fundId: s.fundId ?? null,
             amount: s.amount,
-            memo: s.memo ?? null,
+            memo: s.memo || (keepGiver ? realMemo(s, i) : s.memo ?? null),
             functionalType: s.functionalType ?? null,
             sortOrder: s.sortOrder ?? i,
           });

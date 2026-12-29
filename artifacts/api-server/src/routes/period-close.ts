@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { protectAuditLog } from "../lib/giverPrivacy";
 import { eq, and, lte, gte, isNull, count } from "drizzle-orm";
 import {
   db, companies, transactions, chartOfAccounts, glEntries,
@@ -782,7 +783,7 @@ router.get("/audit-log", requireAuth, async (req, res) => {
       .from(auditLogs)
       .where(eq(auditLogs.companyId, companyId))
       .orderBy(auditLogs.createdAt);
-    res.json(logs);
+    res.json(await protectAuditLog((req as any).user, logs));
   } catch (err) {
     console.error("Audit log error:", err);
     res.status(500).json({ error: "Internal server error" });

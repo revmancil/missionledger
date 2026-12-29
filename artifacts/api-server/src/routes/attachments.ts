@@ -3,6 +3,7 @@ import { db, attachments, bills, expenses, donations, transactions, journalEntri
 import { eq, and, desc } from "drizzle-orm";
 import { requireAuth, requireAdmin } from "../lib/auth";
 import { logAudit } from "../lib/audit";
+import { hidesGivers, isMoneyIn } from "../lib/giverPrivacy";
 import { extractInvoiceFields, type ExtractedInvoice } from "../lib/invoiceExtract";
 
 const router = Router();
@@ -229,7 +230,9 @@ router.get("/", requireAuth, async (req, res) => {
       ))
       .orderBy(desc(attachments.createdAt));
 
-    res.json(rows.map(toMetadata));
+    // A deposit slip names the giver, and so can its file name.
+    const hidden = (await isMoneyIn(companyId, entityType, entityId)) && (await hidesGivers((req as any).user));
+    res.json(rows.map((row) => (hidden ? { ...toMetadata(row), fileName: "Attached file (needs finance access)" } : toMetadata(row))));
   } catch (err) {
     console.error("List attachments error:", err);
     res.status(500).json({ error: "Internal server error" });
@@ -336,6 +339,10 @@ router.get("/:id/download", requireAuth, async (req, res) => {
     const [row] = await db.select().from(attachments)
       .where(and(eq(attachments.id, req.params.id), eq(attachments.companyId, companyId)));
     if (!row) return void res.status(404).json({ error: "Not found" });
+
+    if ((await isMoneyIn(companyId, row.entityType, row.entityId)) && (await hidesGivers((req as any).user))) {
+      return void res.status(403).json({ error: "FINANCE_ACCESS_REQUIRED", message: "Opening a file on a deposit requires finance access." });
+    }
 
     const comma = row.fileData.indexOf(",");
     const base64 = comma === -1 ? row.fileData : row.fileData.slice(comma + 1);

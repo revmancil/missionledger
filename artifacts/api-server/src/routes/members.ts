@@ -243,7 +243,7 @@ router.get("/", async (req, res) => {
     const groupId = String(req.query.groupId ?? "");
     if (groupId) add((n) => `EXISTS (SELECT 1 FROM member_group_people g WHERE g.donor_id = d.id::text AND g.group_id = ${n})`, groupId);
     const page = Math.max(1, Number(req.query.page) || 1);
-    const from = `FROM donors d LEFT JOIN member_households h ON h.id = d.household_id AND h.company_id = d.company_id
+    const from = `FROM donors d LEFT JOIN member_households h ON h.id = d.household_id AND h.company_id::text = d.company_id::text
                   WHERE ${where.join(" AND ")}`;
     const [{ rows }, { rows: count }] = await Promise.all([
       pool.query(`SELECT ${PERSON_COLUMNS}, h.name AS "householdName" ${from} ORDER BY LOWER(d.name), d.id LIMIT ${PAGE} OFFSET ${(page - 1) * PAGE}`, params),
@@ -261,7 +261,7 @@ router.get("/households", async (req, res) => {
       `SELECT h.id, h.name,
               COALESCE(array_agg(d.name ORDER BY d.name) FILTER (WHERE d.id IS NOT NULL), '{}') AS members
          FROM member_households h
-         LEFT JOIN donors d ON d.household_id = h.id AND d.company_id = h.company_id
+         LEFT JOIN donors d ON d.household_id = h.id AND d.company_id::text = h.company_id::text
         WHERE h.company_id = $1
         GROUP BY h.id, h.name ORDER BY LOWER(h.name)`,
       [userOf(req).companyId],
@@ -414,7 +414,7 @@ router.post("/import/commit", async (req, res) => {
       // Households already on file. Two families can share a name, so different addresses keep them apart.
       const { rows: known } = await client.query(
         `SELECT h.id, h.name, d.address FROM member_households h
-           LEFT JOIN donors d ON d.household_id = h.id AND d.company_id = h.company_id
+           LEFT JOIN donors d ON d.household_id = h.id AND d.company_id::text = h.company_id::text
           WHERE h.company_id = $1`,
         [companyId],
       );
@@ -547,10 +547,10 @@ router.post("/imports/:batchId/undo", async (req, res) => {
       // Remove the people it added, except those something has since been recorded against.
       const created = of("PERSON_CREATED").map((i) => i.id as string);
       const { rows: used } = await client.query(
-        `SELECT donor_id::text AS id FROM donations WHERE company_id = $1 AND donor_id::text = ANY($2::text[])
-         UNION SELECT donor_id::text FROM pledges WHERE company_id = $1 AND donor_id::text = ANY($2::text[])
-         UNION SELECT donor_id FROM pastoral_notes WHERE company_id = $1 AND donor_id = ANY($2::text[])
-         UNION SELECT donor_id FROM giver_matches WHERE company_id = $1 AND donor_id = ANY($2::text[])`,
+        `SELECT donor_id::text AS id FROM donations WHERE company_id::text = $1 AND donor_id::text = ANY($2::text[])
+         UNION SELECT donor_id::text FROM pledges WHERE company_id::text = $1 AND donor_id::text = ANY($2::text[])
+         UNION SELECT donor_id FROM pastoral_notes WHERE company_id::text = $1 AND donor_id = ANY($2::text[])
+         UNION SELECT donor_id FROM giver_matches WHERE company_id::text = $1 AND donor_id = ANY($2::text[])`,
         [companyId, created],
       );
       const keep = new Set(used.map((u) => u.id as string));
@@ -669,7 +669,7 @@ router.get("/:id", async (req, res) => {
             `SELECT h.id, h.name,
                     COALESCE(json_agg(json_build_object('id', d.id::text, 'name', d.name, 'role', d.household_role) ORDER BY d.name)
                              FILTER (WHERE d.id IS NOT NULL), '[]') AS members
-               FROM member_households h LEFT JOIN donors d ON d.household_id = h.id AND d.company_id = h.company_id
+               FROM member_households h LEFT JOIN donors d ON d.household_id = h.id AND d.company_id::text = h.company_id::text
               WHERE h.company_id = $1 AND h.id = $2 GROUP BY h.id, h.name`,
             [companyId, person.householdId],
           )

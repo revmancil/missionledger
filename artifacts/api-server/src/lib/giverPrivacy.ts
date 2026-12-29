@@ -36,13 +36,13 @@ export async function hidesGivers(user: { companyId: string; financeAccess?: boo
 async function moneyInIds(companyId: string): Promise<Set<string>> {
   const { rows } = await pool.query(
     `SELECT t.id::text AS id FROM transactions t
-       WHERE t.company_id = $1 AND t.transaction_type::text = 'CREDIT'
+       WHERE t.company_id::text = $1 AND t.transaction_type::text = 'CREDIT'
      UNION ALL
      SELECT g.id::text FROM gl_entries g JOIN transactions t ON t.id::text = g.transaction_id::text
-       WHERE g.company_id = $1 AND t.company_id = $1 AND t.transaction_type::text = 'CREDIT'
+       WHERE g.company_id::text = $1 AND t.company_id::text = $1 AND t.transaction_type::text = 'CREDIT'
      UNION ALL
      SELECT b.id::text FROM bank_transactions b
-       WHERE b.company_id = $1 AND b.type::text = 'CREDIT'`,
+       WHERE b.company_id::text = $1 AND b.type::text = 'CREDIT'`,
     [companyId],
   );
   return new Set(rows.map((r) => r.id as string));
@@ -61,6 +61,8 @@ function mask(value: unknown, ids: Set<string>, inside: boolean): unknown {
   if (row) {
     for (const key of ["payee", "description"]) if (typeof out[key] === "string" && out[key]) out[key] = HIDDEN_GIVER;
     if (out.merchantName) out.merchantName = null;
+    // The duplicate check is built from the payee.
+    if (out.transactionFingerprint) out.transactionFingerprint = null;
   }
   // Memos on a gift, including its split lines, often carry the giver's name.
   if (hidden) for (const key of ["memo", "notes"]) if (out[key]) out[key] = null;
@@ -82,6 +84,56 @@ export async function guardGiverNames(req: Request<any>, res: Response): Promise
   res.locals.hiddenGiftIds = await moneyInIds(user.companyId);
   const json = res.json.bind(res);
   res.json = (body: unknown) => json(protectPayload(res, body));
+}
+
+/** True when the record is money coming in: a giving record, or a deposit in the register. */
+export async function isMoneyIn(companyId: string, entityType: string, entityId: string): Promise<boolean> {
+  if (entityType === "DONATION") return true;
+  if (entityType !== "TRANSACTION") return false;
+  const { rows } = await pool.query(
+    `SELECT 1 FROM transactions WHERE company_id::text = $1 AND id::text = $2 AND transaction_type::text = 'CREDIT'`,
+    [companyId, entityId],
+  );
+  return rows.length > 0;
+}
+
+/** Audit entries that carry only counts, account names and dates. */
+const NAMELESS_ENTRY = /^(Imported \d|History import:|Undid a history import|Matched \d)/;
+
+type AuditEntry = {
+  entityType: string | null; entityId: string | null; description: string; oldValue?: unknown; newValue?: unknown;
+};
+
+/**
+ * The audit log spells names out in its text, so entries about a deposit or a member are reworded
+ * for people who may not see them. The entry itself, who did it and when, always stays.
+ */
+export async function protectAuditLog<T extends AuditEntry>(
+  user: { companyId: string; financeAccess?: boolean; memberAccess?: boolean },
+  entries: T[],
+): Promise<T[]> {
+  if (!(await hidesGivers(user))) {
+    if (user.memberAccess === true) return entries;
+    return entries.map((e) => (e.entityType === "MEMBER" ? hideEntry(e, "Change to member records") : e));
+  }
+  const { rows } = await pool.query(
+    `SELECT id::text AS id FROM transactions WHERE company_id::text = $1 AND transaction_type::text = 'DEBIT'`,
+    [user.companyId],
+  );
+  const paidOut = new Set(rows.map((r) => r.id as string));
+  return entries.map((e) => {
+    if (e.entityType === "MEMBER" && user.memberAccess !== true) return hideEntry(e, "Change to member records");
+    // Anything not known to be money going out is treated as a gift.
+    if (e.entityType === "TRANSACTION" && !paidOut.has(String(e.entityId)) && !NAMELESS_ENTRY.test(e.description)) {
+      return hideEntry(e, "Change to a deposit (name hidden)");
+    }
+    if (e.entityType === "ATTACHMENT") return hideEntry(e, "Change to an attached file");
+    return e;
+  });
+}
+
+function hideEntry<T extends AuditEntry>(entry: T, description: string): T {
+  return { ...entry, description, oldValue: null, newValue: null };
 }
 
 /** Route guard for giving records. Place after requireAuth. Other plans are unaffected. */

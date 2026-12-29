@@ -268,10 +268,10 @@ router.get("/statements", requireAuth, requireEnterprise, requireFinanceAccess, 
       `SELECT COUNT(*)::int AS count, COALESCE(SUM(t.amount), 0)::float8 AS total
          FROM transactions t
          LEFT JOIN chart_of_accounts c ON c.id::text = t.chart_account_id::text
-        WHERE t.company_id = $1 AND t.is_void = false AND t.transaction_type::text = 'CREDIT'
+        WHERE t.company_id::text = $1 AND t.is_void = false AND t.transaction_type::text = 'CREDIT'
           AND EXTRACT(YEAR FROM t.date) = $2 AND (c.coa_type::text = 'INCOME' OR t.is_split)
           AND COALESCE(TRIM(t.donor_name), '') = ''
-          AND NOT EXISTS (SELECT 1 FROM donations d WHERE d.transaction_id::text = t.id::text AND d.company_id = t.company_id)`,
+          AND NOT EXISTS (SELECT 1 FROM donations d WHERE d.transaction_id::text = t.id::text AND d.company_id::text = t.company_id::text)`,
       [companyId, year],
     );
 
