@@ -71,7 +71,7 @@ async function loadBank(db: Db, companyId: string, bankAccountId: unknown): Prom
   const { rows } = await db.query(
     `SELECT b.id, b.name, b.last_four AS "lastFour", c.id AS "glAccountId"
        FROM bank_accounts b
-       LEFT JOIN chart_of_accounts c ON c.id = b.gl_account_id AND c.company_id = b.company_id AND c.coa_type = 'ASSET'
+       LEFT JOIN chart_of_accounts c ON c.id::text = b.gl_account_id::text AND c.company_id::text = b.company_id::text AND c.coa_type = 'ASSET'
       WHERE b.id = $1 AND b.company_id = $2`,
     [String(bankAccountId ?? ""), companyId],
   );
@@ -116,7 +116,7 @@ async function findBlockers(db: Db, companyId: string, bank: Bank, history: Hist
   const { rows: ob } = await db.query(
     `SELECT COUNT(*)::int AS n FROM transactions
       WHERE company_id = $1 AND bank_account_id = $2 AND is_void = false AND date >= ($3::date + 1)
-        AND (payee = 'Opening Balance' OR journal_entry_id = (SELECT opening_balance_entry_id FROM companies WHERE id = $1))`,
+        AND (payee = 'Opening Balance' OR journal_entry_id::text = (SELECT opening_balance_entry_id::text FROM companies WHERE id::text = $1::text))`,
     [companyId, bank.id, history.to],
   );
   if (ob[0].n > 0) {
